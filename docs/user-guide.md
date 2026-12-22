@@ -276,7 +276,9 @@ match each detail in the template to a column in your list.
 - attachments.
 
 **Must fix** problems stop the send until you fix them or leave those rows
-out. Problems under **Worth a look** are only warnings. On the right, you can
+out. Problems under **Worth a look** are only warnings. A list longer than
+your daily limit is one of these: the check says how many can go today and
+about how many days the whole list takes. On the right, you can
 page through each person's own email.
 
 ![The check, with each person's email on the right](images/send-check-light.png)
@@ -286,6 +288,58 @@ how long it will take. Choose **Send now**. By default, Postloom then gives
 you 10 seconds to change your mind.
 
 ![Ready to send](images/send-confirm-light.png)
+
+If the list is longer than this account can still send today, this step says
+so before you send: how many go out today, and that the send then pauses at
+the daily limit. Tick **Carry on by itself the next day** if you want Postloom
+to start again at the same time each day until everyone has their email.
+Without the tick, the send pauses and waits for you.
+
+### Sending later
+
+Choose **Send later** instead of **Send now** to pick a date and time, up to
+30 days ahead. The time is as your computer's clock shows it, and the time
+zone is named under the picker. If the clocks change at the time you pick,
+Postloom says what that does: a time that doesn't happen moves to the next
+minute that does, and a time that happens twice starts the first time.
+
+The checks and the test email on step 3 are the same as for a send you start
+now.
+
+**Your computer must be on and awake, and Postloom running, at that time.**
+Postloom has no service that works while it is closed, and it doesn't wake
+your computer.
+
+Until it starts, the send is on **Home** under **Scheduled sends**, where you
+can:
+
+- **Send now**;
+- **Change the time**;
+- **Cancel this send**;
+- switch **Carry on by itself** on or off for that send.
+
+What happens when its time comes:
+
+- **It starts**, if Postloom is running, up to 10 minutes late.
+- **It is missed**, if more than 10 minutes have passed (the computer was
+  off or asleep, or Postloom wasn't running). Nothing is sent. Postloom asks
+  what to do when you next open it: **Send now**, **Pick a new time** or
+  **Don't send**.
+- **It is put on hold**, if something it uses changed since you scheduled it.
+  Postloom says which: the sender's From address or email account, or files
+  to attach that are missing, private or too big, with the rows. Put it
+  right and choose **I've fixed it, check again**, or send anyway. People
+  whose file is still missing get no email and are listed as not sent.
+
+People added to your "Do not email" list after you scheduled the send are
+left out when it starts. The email itself is the template as it was when you
+scheduled the send; later changes to the template don't change it.
+
+After restoring a backup, nothing scheduled in it starts by itself: each
+scheduled send asks first, because it may already have gone out.
+
+In **History**, these sends are labelled **Scheduled**, **Carrying on
+tomorrow**, **Missed** or **On hold**.
 
 ### While it sends
 
@@ -307,6 +361,13 @@ Sending pauses on its own when:
 
 The page says why it paused, and **Carry on sending** continues where it
 stopped.
+
+If you chose **Carry on by itself the next day** for the send, it starts
+again by itself at the same time the next day (the page and Home say when),
+as long as the computer is on and awake with Postloom running. **Don't carry
+on by itself** switches that off. Postloom only ever carries on by itself
+after your own daily limit, never after your provider refused or anything
+else went wrong.
 
 If it paused at the daily limit and your account allows more, open **Senders &
 accounts**, choose **Edit** on the account and change **Most emails a day from
