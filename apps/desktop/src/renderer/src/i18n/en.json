@@ -940,7 +940,8 @@
       "sandbox": "Paused: your sending service refused an address it hasn't confirmed. Your account there is probably still in test mode (a \"sandbox\"), which only sends to addresses you've confirmed with the service. Ask the service to switch on full sending, then carry on. The person it refused is listed below.",
       "accountBlocked": "Paused: your email provider has blocked this account from sending, usually because it suspects spam. Open your email on the web to look for a warning, or contact your provider, then carry on.",
       "ownMailboxFull": "Paused: your own mailbox is full, so your email provider won't send anything. Delete some old emails or get more storage, then carry on.",
-      "refused": "Paused: your email provider refused several emails in a row as spam or against its rules. Sending more could get your account blocked. Try again later or ask your provider why, then carry on."
+      "refused": "Paused: your email provider refused several emails in a row as spam or against its rules. Sending more could get your account blocked. Try again later or ask your provider why, then carry on.",
+      "changed": "On hold: this send was set to start by itself, but something it uses has changed since then: the sender's From address or email account, or a file it attaches. Nothing was sent. Check the sender and the files, then carry on."
     },
     "stopped": "Stopped. {{count}} person hasn't been emailed yet.",
     "stopped_other": "Stopped. {{count}} people haven't been emailed yet.",
