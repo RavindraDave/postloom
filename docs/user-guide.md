@@ -360,8 +360,12 @@ What happens when you send:
   add while a send is paused, or part-way through, gets nothing more.
   **Carry on sending**, **Try the failed ones again** and **Send them again**
   leave them out too.
-- If one row has several addresses, only the ones on the list are taken off
-  that email.
+- If one row has several addresses (To, Cc or Bcc) and only some are on the
+  list, the email still goes to the others. The Check step shows these rows
+  under **Worth a look** and names the address each one goes without. If
+  nobody in such a row should get the email, choose **Leave these rows out**.
+
+  ![Rows with an address on the "Do not email" list](images/check-do-not-email-some-light.png)
 - A test email to an address on the list is refused.
 
 The list is kept on this computer. It's included in backups and stays when

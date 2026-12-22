@@ -376,6 +376,66 @@ describe('sending', () => {
   });
 });
 
+describe('rows where only some addresses are on the "Do not email" list', () => {
+  it('says at the Check which addresses are left off, and the send then does exactly that', async () => {
+    listText = [
+      'Email,Cc,Bcc,First Name,Invoice No,Amount,Due Date',
+      'asha@example.com; ben@example.com,boss@example.com,,Asha,INV-1,£120,1 Oct',
+      'ben@example.com,cara@example.com,,Ben,INV-2,£80,2 Oct',
+      'cara@example.com,,Audit@Example.com,Cara,INV-3,£10,3 Oct',
+      'dee@example.com,,,Dee,INV-4,£5,4 Oct',
+    ].join('\n');
+    const { input } = await setUp();
+    await repos.suppression.addMany(['ben@example.com', 'boss@example.com'], 'Asked to stop');
+    await repos.suppression.add('AUDIT@example.com', '');
+
+    const checked = await handlers['recipients:check'](input);
+
+    // Worth a look, never a reason not to send.
+    expect(checked.problems.filter((problem) => problem.severity === 'mustFix')).toEqual([]);
+    expect(checked.problems).toContainEqual({
+      id: 'doNotEmailSome',
+      severity: 'worthALook',
+      rows: [2, 4],
+      leftOff: [
+        { rowNo: 2, addresses: ['ben@example.com', 'boss@example.com'] },
+        { rowNo: 4, addresses: ['audit@example.com'] },
+      ],
+    });
+    // A row whose every "To" address is listed is still left out whole.
+    expect(checked.problems).toContainEqual({ id: 'doNotEmail', severity: 'info', rows: [3] });
+    expect(checked.leftOut.doNotEmail).toBe(1);
+    expect(checked.toSendRows).toEqual([2, 4, 5]);
+    // The preview of a person's email shows who it will really go to.
+    const { token, sheet, mapping, fieldMap } = input;
+    const row = { token, sheet, mapping, fieldMap };
+    expect(await handlers['recipients:row']({ ...row, rowNo: 2 })).toMatchObject({
+      to: ['asha@example.com'],
+      cc: [],
+      bcc: [],
+    });
+    expect(await handlers['recipients:row']({ ...row, rowNo: 5 })).toMatchObject({
+      to: ['dee@example.com'],
+    });
+
+    const started = await handlers['sends:start'](input);
+    await until(started.id, (s) => s.status === 'finished' && !s.running);
+
+    expect(delivered.map(({ to, cc, bcc }) => ({ to, cc, bcc }))).toEqual([
+      { to: ['asha@example.com'], cc: [], bcc: [] },
+      { to: ['cara@example.com'], cc: [], bcc: [] },
+      { to: ['dee@example.com'], cc: [], bcc: [] },
+    ]);
+  });
+
+  it('says nothing when nobody in the list of people is on it', async () => {
+    const { input } = await setUp();
+    await repos.suppression.add('someone.else@example.com', '');
+    const checked = await handlers['recipients:check'](input);
+    expect(checked.problems.map((problem) => problem.id)).not.toContain('doNotEmailSome');
+  });
+});
+
 describe('a way to stop these emails', () => {
   const LINE = "If you'd rather not get these emails, reply to tell me.";
   const withLine = async (templateId: string) => {

@@ -256,7 +256,7 @@
       {
         "heading": "What happens when you send",
         "body": [
-          "On the Check step, Postloom tells you how many people on your list of recipients are on the “Do not email” list and leaves them out. It looks again just before each email goes, so someone you add while a send is paused or half-way gets nothing more, and Carry on sending and Try the failed ones again skip them too. If a row has several addresses, only the ones on the list are taken off that email. A test email to an address on the list is refused."
+          "On the Check step, Postloom tells you how many people on your list of recipients are on the “Do not email” list and leaves them out. It looks again just before each email goes, so someone you add while a send is paused or half-way gets nothing more, and Carry on sending and Try the failed ones again skip them too. If a row has several addresses (in To, Cc or Bcc) and only some are on the list, the email still goes to the others: the Check step lists those rows under Worth a look and names the address each one goes without, and you can leave the whole rows out there if nobody in them should get it. A test email to an address on the list is refused."
         ]
       },
       {

@@ -3,6 +3,7 @@ import {
   Alert,
   Button,
   Group,
+  List,
   Loader,
   Paper,
   SegmentedControl,
@@ -58,6 +59,7 @@ const LEAVE_OUT: ReadonlySet<RecipientProblemInfo['id']> = new Set([
   'invalidAddress',
   'overDailyLimit',
   'emptyDetail',
+  'doNotEmailSome',
   'attachmentMissing',
   'attachmentBlocked',
   'attachmentTooBig',
@@ -264,7 +266,30 @@ function ProblemCard({
           })}
         </Text>
         {problem.id === 'overDailyLimit' && <Text size="sm">{t('send.check.overLimitHelp')}</Text>}
-        {problem.rows.length > 0 && (
+        {problem.id === 'doNotEmailSome' && (
+          <>
+            <Text size="sm">{t('send.check.leftOffHelp')}</Text>
+            {/* Which address each row's email goes without. */}
+            <List size="sm" spacing={2} c="var(--pl-ink-soft)">
+              {(problem.leftOff ?? []).map((row) => (
+                <List.Item key={row.rowNo}>
+                  {t('send.check.leftOffRow', {
+                    row: row.rowNo,
+                    addresses: row.addresses.join(', '),
+                  })}
+                </List.Item>
+              ))}
+            </List>
+            {problem.rows.length > (problem.leftOff?.length ?? 0) && (
+              <Text size="sm" c="var(--pl-ink-soft)">
+                {t('send.check.leftOffMore', {
+                  count: problem.rows.length - (problem.leftOff?.length ?? 0),
+                })}
+              </Text>
+            )}
+          </>
+        )}
+        {problem.id !== 'doNotEmailSome' && problem.rows.length > 0 && (
           <Text size="sm" c="var(--pl-ink-soft)">
             {t('send.check.rows', { count: problem.rows.length, rows: shown })}
             {more > 0 && ` ${t('send.check.andMore', { count: more })}`}

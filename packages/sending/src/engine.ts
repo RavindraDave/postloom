@@ -1,6 +1,6 @@
 import type { PauseReason, RecipientCounts, SendRecipient } from '@postloom/db';
 import { BuildError } from './attachments';
-import type { EmailRefusal } from '@postloom/core';
+import { applyDoNotEmail, type EmailAddresses, type EmailRefusal } from '@postloom/core';
 import {
   classifyFailure,
   type OutgoingEmail,
@@ -67,25 +67,17 @@ export const RETRY_DELAYS_MS = [5_000, 30_000];
 /** Why a person was left out: every "To" address is on the "Do not email" list. */
 export const DO_NOT_EMAIL = 'doNotEmail';
 
-interface Addresses {
-  to: string[];
-  cc?: string[] | undefined;
-  bcc?: string[] | undefined;
-}
-
 /**
  * The addresses still allowed, or null when no "To" address is left. Looked
- * up in the database each time, never remembered.
+ * up in the database each time, never remembered. The rule itself is
+ * `applyDoNotEmail`, the same one the Check step uses before sending.
  */
 async function withoutDoNotEmail(
   store: EngineStore,
-  { to, cc = [], bcc = [] }: Addresses,
+  addresses: EmailAddresses,
 ): Promise<{ to: string[]; cc: string[]; bcc: string[] } | null> {
-  const listed = await store.doNotEmail([...to, ...cc, ...bcc]);
-  const allowed = (addresses: string[]) =>
-    listed.size === 0 ? addresses : addresses.filter((a) => !listed.has(a.trim().toLowerCase()));
-  const toAllowed = allowed(to);
-  return toAllowed.length === 0 ? null : { to: toAllowed, cc: allowed(cc), bcc: allowed(bcc) };
+  const { to, cc = [], bcc = [] } = addresses;
+  return applyDoNotEmail(addresses, await store.doNotEmail([...to, ...cc, ...bcc])).send;
 }
 export const CIRCUIT_AFTER = 3;
 

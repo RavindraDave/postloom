@@ -1,8 +1,12 @@
+import { applyDoNotEmail } from '@postloom/core';
 import type { FieldMap } from './mapping';
 import type { Recipient } from './recipients';
 
 /** Above this many people, sending takes long enough to be worth a mention. */
 export const LARGE_SEND = 2_000;
+
+/** How many rows' taken-off addresses the Check spells out (every affected row is still counted). */
+export const LEFT_OFF_SHOWN = 12;
 
 export type RecipientProblemId =
   | 'missingColumn'
@@ -12,6 +16,7 @@ export type RecipientProblemId =
   | 'emptyDetail'
   | 'duplicate'
   | 'doNotEmail'
+  | 'doNotEmailSome'
   | 'disabled'
   | 'largeSend'
   // Attachment problems are found in the main process, which can see the files.
@@ -26,6 +31,8 @@ export interface RecipientProblem {
   /** Rows affected (as numbered in Excel). */
   rows: number[];
   values?: Record<string, string | number>;
+  /** For `doNotEmailSome`: the addresses taken off each row's email (the first rows only). */
+  leftOff?: { rowNo: number; addresses: string[] }[];
 }
 
 export interface CheckInput {
@@ -33,7 +40,7 @@ export interface CheckInput {
   /** Details the template uses, and whether each has an "if empty" text. */
   fields: { name: string; hasFallback: boolean }[];
   fieldMap: FieldMap;
-  /** Addresses on the "Do not email" list (lower-case). */
+  /** Addresses on the "Do not email" list (lower-case); To, Cc and Bcc are all checked against it. */
   doNotEmail: Set<string>;
   /** How many more emails the account may send today. */
   remainingToday: number;
@@ -54,7 +61,10 @@ export interface CheckResult {
 /**
  * Checks everyone before sending ("Check together"). Must-fix problems block
  * sending until they're fixed (usually by leaving those rows out). People on
- * the "Do not email" list and disabled rows are left out automatically.
+ * the "Do not email" list and disabled rows are left out automatically; when
+ * only some of a row's addresses are on the list, the email still goes and
+ * the Check says which addresses are taken off (the sending engine applies
+ * the same rule, `applyDoNotEmail`, just before each email).
  */
 export function checkRecipients(input: CheckInput): CheckResult {
   const problems: RecipientProblem[] = [];
@@ -73,6 +83,8 @@ export function checkRecipients(input: CheckInput): CheckResult {
 
   const disabled: number[] = [];
   const doNotEmail: number[] = [];
+  const partly: number[] = [];
+  const leftOff: { rowNo: number; addresses: string[] }[] = [];
   const duplicates: number[] = [];
   const noAddress: number[] = [];
   const invalid: number[] = [];
@@ -89,7 +101,8 @@ export function checkRecipients(input: CheckInput): CheckResult {
       leftOut.push({ rowNo: recipient.rowNo, reason: 'disabled' });
       continue;
     }
-    if (recipient.to.length > 0 && recipient.to.every((address) => input.doNotEmail.has(address))) {
+    const listed = applyDoNotEmail(recipient, input.doNotEmail);
+    if (recipient.to.length > 0 && !listed.send) {
       doNotEmail.push(recipient.rowNo);
       leftOut.push({ rowNo: recipient.rowNo, reason: 'doNotEmail' });
       continue;
@@ -107,6 +120,13 @@ export function checkRecipients(input: CheckInput): CheckResult {
     if (recipient.invalidAddresses.length > 0) invalid.push(recipient.rowNo);
     else if (recipient.to.length === 0) noAddress.push(recipient.rowNo);
     toSend.push(recipient);
+    // Still gets an email, minus the addresses on the list.
+    if (listed.removed.length > 0) {
+      partly.push(recipient.rowNo);
+      if (leftOff.length < LEFT_OFF_SHOWN) {
+        leftOff.push({ rowNo: recipient.rowNo, addresses: listed.removed });
+      }
+    }
   }
 
   if (noAddress.length) problems.push({ id: 'noAddress', severity: 'mustFix', rows: noAddress });
@@ -144,6 +164,9 @@ export function checkRecipients(input: CheckInput): CheckResult {
     });
   }
   if (doNotEmail.length) problems.push({ id: 'doNotEmail', severity: 'info', rows: doNotEmail });
+  if (partly.length) {
+    problems.push({ id: 'doNotEmailSome', severity: 'worthALook', rows: partly, leftOff });
+  }
   if (disabled.length) problems.push({ id: 'disabled', severity: 'info', rows: disabled });
   if (toSend.length > LARGE_SEND) {
     problems.push({

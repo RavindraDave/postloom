@@ -327,6 +327,7 @@ export const recipientProblemSchema = z.object({
     'emptyDetail',
     'duplicate',
     'doNotEmail',
+    'doNotEmailSome',
     'disabled',
     'largeSend',
     'attachmentMissing',
@@ -337,6 +338,10 @@ export const recipientProblemSchema = z.object({
   severity: z.enum(['mustFix', 'worthALook', 'info']),
   rows: z.array(z.number().int()),
   values: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
+  /** For `doNotEmailSome`: the addresses on the "Do not email" list taken off each row's email. */
+  leftOff: z
+    .array(z.object({ rowNo: z.number().int(), addresses: z.array(z.string()) }))
+    .optional(),
 });
 
 export const listCheckSchema = z.object({

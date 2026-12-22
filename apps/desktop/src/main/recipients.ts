@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { AppError, MAX_ATTACHMENT_BYTES } from '@postloom/core';
+import { applyDoNotEmail, AppError, MAX_ATTACHMENT_BYTES } from '@postloom/core';
 import type { Repositories } from '@postloom/db';
 import { templateFields } from '@postloom/editor';
 import {
@@ -131,7 +131,10 @@ export function createListService({
       dailyLimit - (await repos.usage.sentOn(account.id, todayUtc())),
     );
     // Only this list's addresses are looked up: the whole "Do not email" list can be long.
-    const doNotEmail = await repos.suppression.among(recipients.flatMap((person) => person.to));
+    // Cc and Bcc count too: the sending engine takes a listed address off wherever it is.
+    const doNotEmail = await repos.suppression.among(
+      recipients.flatMap((person) => [...person.to, ...person.cc, ...person.bcc]),
+    );
 
     const result = checkRecipients({
       recipients,
@@ -269,11 +272,18 @@ export function createListService({
         throw new AppError({ code: 'NOT_FOUND', messageKey: 'errors.rowNotFound' });
       }
       const resolveFile = await resolverFor(input.token);
+      // Shown as the email will go: without the addresses on the "Do not email" list.
+      const listed = await repos.suppression.among([
+        ...recipient.to,
+        ...recipient.cc,
+        ...recipient.bcc,
+      ]);
+      const { to, cc, bcc } = applyDoNotEmail(recipient, listed).send ?? recipient;
       return {
         rowNo: recipient.rowNo,
-        to: recipient.to,
-        cc: recipient.cc,
-        bcc: recipient.bcc,
+        to,
+        cc,
+        bcc,
         values: recipient.values,
         attachments: recipient.attachments.map((typed) => {
           const file = resolveFile(typed);

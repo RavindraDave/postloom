@@ -224,6 +224,87 @@ test('someone on the "Do not email" list is left out of a send, also when added 
   await mail.close();
 });
 
+test("the Check step names addresses on the list that a row's email goes without", async ({
+  userDataDir,
+}) => {
+  const mail = await startTestMailServer({ username: ADDRESS, password: PASSWORD });
+  const caFile = join(userDataDir, 'test-ca.pem');
+  writeFileSync(caFile, mail.caPem);
+  const listFile = join(userDataDir, 'invoices.csv');
+  writeFileSync(
+    listFile,
+    [
+      'Email,Cc,Bcc,First Name,Invoice No,Amount,Due Date',
+      'p1@example.com; old@example.com,boss@example.com,,Pia,INV-1,£1,1 Oct',
+      'p2@example.com,,Audit@Example.com,Raj,INV-2,£2,2 Oct',
+      'old@example.com,p9@example.com,,Old,INV-3,£3,3 Oct',
+      'p4@example.com,keep@example.com,,Sam,INV-4,£4,4 Oct',
+    ].join('\n'),
+  );
+  const app = await launchApp(userDataDir, {
+    POSTLOOM_TEST_EXTRA_CA_FILE: caFile,
+    POSTLOOM_TEST_PICK_SPREADSHEET: listFile,
+  });
+  const page = await firstPage(app);
+  await sendWithoutWaiting(page);
+  await connectAndMakeTemplate(page, mail);
+
+  await openList(page);
+  await page
+    .getByRole('textbox', { name: 'Email addresses' })
+    .fill('old@example.com, boss@example.com, audit@example.com');
+  await page.getByRole('button', { name: 'Add to the list' }).click();
+  await expect(page.getByText('3 addresses added to the list.')).toBeVisible();
+
+  await mainNav(page).getByRole('link', { name: 'Send emails' }).click();
+  await page.getByRole('button', { name: 'Choose a file…' }).click();
+  await expect(page.getByText('4 people on this list')).toBeVisible();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('combobox', { name: 'Template' }).click();
+  await page.getByRole('option', { name: 'Payment reminder' }).click();
+  await expect(page.getByRole('combobox', { name: 'Invoice No' })).toHaveValue('Invoice No');
+  await page.getByRole('button', { name: 'Continue' }).click();
+
+  // Worth a look, with the address each row goes without; nothing must be fixed.
+  const worth = page.getByRole('region', { name: 'Worth a look' });
+  const note = worth.locator('[data-problem="doNotEmailSome"]');
+  await expect(note).toContainText(
+    '2 rows have an address on your “Do not email” list. Their emails go without those addresses.',
+  );
+  await expect(note.getByRole('listitem')).toHaveText([
+    'Row 2: not sent to old@example.com, boss@example.com',
+    'Row 3: not sent to audit@example.com',
+  ]);
+  await expect(page.getByRole('region', { name: 'Must fix before sending' })).toHaveCount(0);
+  // The row whose only "To" address is listed is left out whole, as before.
+  await expect(
+    page.getByText('1 person is on your “Do not email” list and will be left out.'),
+  ).toBeVisible();
+  await expect(page.getByText('3 emails will be sent from Asha Kapoor.')).toBeVisible();
+  // The preview of the first person's email shows who it will really go to.
+  await expect(page.getByText('p1@example.com', { exact: true })).toBeVisible();
+  await expect(page.getByText('p1@example.com, old@example.com')).toHaveCount(0);
+  await expect(page.getByText('boss@example.com', { exact: true })).toHaveCount(0);
+  await expectAccessible(page, 'the Check step with addresses left off');
+  await note.scrollIntoViewIfNeeded();
+  await snap(page, 'check-do-not-email-some');
+  const out = process.env['SCREENSHOTS_OUT'];
+  if (out) await worth.screenshot({ path: join(out, 'check-do-not-email-some-panel.png') });
+
+  // It doesn't stop the send, and the emails go exactly as the Check said.
+  await page.getByRole('button', { name: 'Continue without a test' }).click();
+  await page.getByRole('button', { name: 'Continue' }).first().click();
+  await page.getByRole('button', { name: 'Send now' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Done! 3 emails sent.' })).toBeVisible({
+    timeout: 30_000,
+  });
+  const got = mail.received.map((email) => [...email.to].sort().join(' ')).sort();
+  expect(got).toEqual(['keep@example.com p4@example.com', 'p1@example.com', 'p2@example.com']);
+
+  await app.close();
+  await mail.close();
+});
+
 test('the list survives a restart, and nothing of it is written to the diagnostics file', async ({
   userDataDir,
 }) => {
