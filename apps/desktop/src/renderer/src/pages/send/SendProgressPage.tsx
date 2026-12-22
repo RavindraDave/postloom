@@ -171,7 +171,7 @@ function FindSomeone({ sendId }: { sendId: string }) {
         </Title>
         <Text c="var(--pl-ink-soft)">
           {t('progress.findBody')}{' '}
-          <Anchor component={Link} to="/settings/do-not-email">
+          <Anchor component={Link} to="/settings/do-not-email" underline="always">
             {t('progress.findOpenList')}
           </Anchor>
         </Text>

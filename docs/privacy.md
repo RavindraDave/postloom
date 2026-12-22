@@ -69,6 +69,10 @@ shared if you send it to someone yourself.
 - **Settings → Your data** lets you choose how long History is kept, clear it,
   take a backup or restore one, and open the folder where Postloom keeps its
   data.
+- **Settings → "Do not email" list** shows every address Postloom has been told never to send
+  to, and lets you add to it or take addresses off. The list stays on your computer: it is in
+  Postloom's database and its backups, and never in reports, diagnostics or logs. Clearing
+  History doesn't clear it, so a request not to be emailed keeps being honoured.
 - Deleting an email account in Senders & accounts deletes its saved password or sign-in.
 - Uninstalling Postloom and deleting its data folder removes everything it kept.
 

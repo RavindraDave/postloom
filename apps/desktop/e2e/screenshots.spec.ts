@@ -362,3 +362,40 @@ test('capture the send wizard', async ({ userDataDir }) => {
   await app.close();
   await mail.close();
 });
+
+test('capture the "Do not email" list', async ({ electronApp, page }) => {
+  await electronApp.evaluate(
+    ({ BrowserWindow }, [w, h]) => {
+      BrowserWindow.getAllWindows()[0]?.setSize(w, h);
+    },
+    [width, height] as const,
+  );
+  await page.evaluate(async () => {
+    const add = (text: string, reason?: string) =>
+      window.postloom.doNotEmail.add({ text, ...(reason && { reason }) });
+    await add('old.supplier@example.org, accounts@closed-shop.example', "Address doesn't work");
+    await add('rahul.mehta@example.com', 'Asked to stop');
+    await add('priya.nair@example.in');
+    await add('Meera Joshi <meera@example.co.in>', 'Moved to another company');
+  });
+
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.evaluate(() => {
+      window.location.hash = '#/settings/do-not-email';
+    });
+    await page.getByRole('table', { name: '“Do not email” list' }).waitFor();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${out}/do-not-email-${scheme}.png` });
+  }
+
+  // After pasting several at once: what was added, there already, or not an address.
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page
+    .getByRole('textbox', { name: 'Email addresses' })
+    .fill('Dev Patel <dev@example.com>; rahul.mehta@example.com, sara@example.net\nnot-an-address');
+  await page.getByRole('button', { name: 'Add to the list' }).click();
+  await page.getByText('2 addresses added to the list.').waitFor();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${out}/do-not-email-added-light.png` });
+});

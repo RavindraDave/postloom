@@ -132,8 +132,15 @@ function AddPeople() {
               {t(errorKey(add.error))}
             </Alert>
           )}
-          {/* Always here, so screen readers hear the result when it arrives. */}
-          <div role="status">{add.isSuccess && <AddResult result={add.data} />}</div>
+          {/* Always here, so screen readers hear the result when it arrives (and taking no room until then). */}
+          <div
+            role="status"
+            style={
+              add.isSuccess ? undefined : { marginTop: 'calc(var(--mantine-spacing-md) * -1)' }
+            }
+          >
+            {add.isSuccess && <AddResult result={add.data} />}
+          </div>
         </Stack>
       </form>
     </Paper>
@@ -281,8 +288,7 @@ function OnTheList() {
                   <Table.Td>
                     <Button
                       size="xs"
-                      variant="subtle"
-                      color="red"
+                      variant="default"
                       aria-label={t('doNotEmail.removeLabel', { email: entry.email })}
                       onClick={() => {
                         remove.reset();
@@ -330,6 +336,7 @@ function OnTheList() {
           setAsking(false);
         }}
         title={t('doNotEmail.removeTitle')}
+        closeButtonProps={{ 'aria-label': t('common.close') }}
         centered
       >
         <Stack>
@@ -345,8 +352,9 @@ function OnTheList() {
             >
               {t('doNotEmail.keep')}
             </Button>
+            {/* red.9: white text on the theme's usual red is too faint to read (WCAG AA). */}
             <Button
-              color="red"
+              color="red.9"
               loading={remove.isPending}
               onClick={() => {
                 if (!removing) return;

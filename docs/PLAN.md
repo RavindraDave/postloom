@@ -171,7 +171,7 @@ Two tabs: **Email Accounts** (connection, limits, status and "last tested") and 
 List of sends (date, template, sender, counts, status). Detail view: per-recipient table with filter, search and error reasons in plain language. Buttons: Export CSV, Retry failed, Duplicate as new send.
 
 ### 5.7 Settings
-General (theme, text size, language, confirm-before-send), Sending defaults (App-level inherited values), Data (backup/restore, history retention, open data folder, clear history), Privacy (crash reports opt-in), Updates (channel, check now), About/diagnostics.
+General (theme, text size, language, confirm-before-send), Sending defaults (App-level inherited values), "Do not email" list (opens its own page under Settings: add one or paste many, search, take off), Data (backup/restore, history retention, open data folder, clear history), Privacy (crash reports opt-in), Updates (channel, check now), About/diagnostics.
 
 ### 5.8 Help
 Searchable in-app help articles (bundled Markdown), contextual ⓘ links from every screen to the relevant article, "Re-run setup wizard", "Export diagnostics", and a link to the online guide.
@@ -686,6 +686,8 @@ Estimates assume one developer working with AI assistance; they're rough and get
   - [User guide](user-guide.md) with screenshots of the current app, refreshed by `SCREENSHOTS=1` runs of `e2e/screenshots.spec.ts`; includes the disk-encryption advice the security review promised. The Home checklist's last step ("Send your first emails") now opens Send emails and is ticked off after the first send; it still said "Coming soon".
 
   - Microsoft Store readiness: the Store refuses package versions that start with 0, so the Store launch is **1.0.0** (owner's decision). The package now carries Postloom's own tiles (`resources/appx`, rendered by `scripts/render-icon.mjs`) instead of electron-builder's sample logos. R2DSolutions is the publisher (installer, copyright, Settings → About). [privacy.md](privacy.md) is the privacy policy the Store requires, and [store/submission.md](store/submission.md) has everything to paste into Partner Center, with 1920 × 1080 screenshots.
+
+  - "Do not email" list management (next-phase item M2): Settings → "Do not email" list opens a page to add one address or paste many, search, page through and take people off after a confirmation; a send's results offer "Don't email again" and a search for anyone in that send. The sending engine now reads the list again just before every email and every further try, so someone added while a send is paused, part-way through, or before "Try the failed ones again" / "Send them again" gets nothing more; an address on the list is taken off an email that also goes to others. Test emails to a listed address are refused. No migration.
 
   Still to do: Store listing and submission (owner's Partner Center account), the beta with 5-10 real users, the screen-reader pass and usability round 3 (owner), and the crash-reporting decision (D7).
 

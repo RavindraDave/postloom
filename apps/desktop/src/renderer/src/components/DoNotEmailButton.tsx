@@ -62,7 +62,13 @@ export function DoNotEmailButton({ addresses, onList }: DoNotEmailButtonProps) {
       >
         {t('doNotEmail.stop')}
       </Button>
-      <Modal opened={opened} onClose={close} title={t('doNotEmail.stopTitle')} centered>
+      <Modal
+        opened={opened}
+        onClose={close}
+        title={t('doNotEmail.stopTitle')}
+        closeButtonProps={{ 'aria-label': t('common.close') }}
+        centered
+      >
         <form onSubmit={submit}>
           <Stack>
             {addresses.length === 1 ? (

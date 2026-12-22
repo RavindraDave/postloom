@@ -300,6 +300,48 @@ be sent.
 
 ![A finished send](images/send-done-light.png)
 
+### The "Do not email" list
+
+When someone asks you not to email them, or an address doesn't work, put it
+on your **"Do not email" list**. Postloom never sends to an address on the
+list, whichever list of people, template or sender you use. Capital letters
+don't matter.
+
+Open it from **Settings → "Do not email" list → Open the list**.
+
+![The "Do not email" list](images/do-not-email-light.png)
+
+- **Add people.** Type one address, or paste several at once: one per line,
+  or with commas, semicolons or spaces between them. Addresses copied from an
+  email program, like `Asha Kapoor <asha@example.com>`, work too. You can add
+  a note for yourself, such as "Asked to stop". Postloom says how many were
+  added, how many were already on the list, and which pieces weren't email
+  addresses, so you can fix those.
+- **From a send.** Open a send (from History, or while it's going). Next to
+  each person who wasn't emailed is **Don't email again**. For someone whose
+  email did go out, type part of their address under **Has someone asked not
+  to be emailed?** and choose **Don't email again** next to them.
+- **Take someone off.** Find them with **Search the list** and choose **Take
+  off the list**. Postloom asks first, because from then on it can email them
+  again.
+
+![After pasting several addresses](images/do-not-email-added-light.png)
+
+What happens when you send:
+
+- The Check step tells you how many people are on the list and leaves them
+  out.
+- Postloom looks at the list again just before each email goes. Someone you
+  add while a send is paused, or part-way through, gets nothing more.
+  **Carry on sending**, **Try the failed ones again** and **Send them again**
+  leave them out too.
+- If one row has several addresses, only the ones on the list are taken off
+  that email.
+- A test email to an address on the list is refused.
+
+The list is kept on this computer. It's included in backups and stays when
+you clear History. Reports and diagnostics never include it.
+
 ## 7. History and reports
 
 **History** lists every send. Open one to see who got an email, who didn't,
@@ -314,6 +356,7 @@ In **Settings** you can:
 
 - choose light or dark colours and a larger text size;
 - set the default wait between emails and the daily limit;
+- open your "Do not email" list (see [Send emails](#the-do-not-email-list));
 - turn off the 10-second chance to change your mind before sending.
 
 ![Settings](images/settings-light.png)

@@ -158,7 +158,8 @@
     "loading": "Loading…",
     "undo": "Undo",
     "cancel": "Cancel",
-    "saved": "Saved"
+    "saved": "Saved",
+    "close": "Close"
   },
   "settings": {
     "intro": "Make Postloom look and behave the way you like.",
