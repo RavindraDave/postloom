@@ -3,9 +3,10 @@ import type { AppInfo } from '@postloom/contracts';
 import { IconCheck, IconInfoCircle } from '@tabler/icons-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { accountNeedsYou } from '../api/account-status';
 import { useAccounts, useSends, useTemplates } from '../api/queries';
+import { ScheduledSend } from '../components/ScheduledSend';
 import classes from './HomePage.module.css';
 
 interface ChecklistStep {
@@ -37,7 +38,10 @@ export function HomePage() {
   const ready = accounts.data?.find((account) => !accountNeedsYou(account));
   const broken = accounts.data?.find(accountNeedsYou);
   const templateCount = templates.data?.length ?? 0;
-  const hasSent = (sends.data?.length ?? 0) > 0;
+  // A send that is only scheduled hasn't sent anything yet.
+  const hasSent = (sends.data ?? []).some((send) => send.startedAt !== null);
+  // Sends that start by themselves, and those waiting for an answer about that.
+  const scheduled = (sends.data ?? []).filter((send) => send.schedule !== null);
 
   const steps: ChecklistStep[] = [
     {
@@ -101,6 +105,45 @@ export function HomePage() {
           {t('home.intro')}
         </Text>
       </div>
+      {scheduled.length > 0 && (
+        <Stack gap="sm" component="section" aria-labelledby="scheduled-title">
+          <Title order={2} size="h3" id="scheduled-title">
+            {t('schedule.homeTitle')}
+          </Title>
+          {scheduled.map((send) => (
+            <Paper key={send.id} withBorder p="lg" radius="lg">
+              <Stack gap="sm">
+                <Group justify="space-between" wrap="nowrap" align="flex-start">
+                  <Stack gap={2}>
+                    <Title order={3} size="h4">
+                      {t('schedule.cardTitle', {
+                        template: send.templateName,
+                        file: send.fileName,
+                      })}
+                    </Title>
+                    <Text size="sm" c="var(--pl-muted)">
+                      {t('schedule.people', {
+                        count: send.counts.pending + send.counts.sending,
+                        sender: send.senderName,
+                      })}
+                    </Text>
+                  </Stack>
+                  <Button
+                    variant="subtle"
+                    size="xs"
+                    component={Link}
+                    to={`/send/${send.id}`}
+                    aria-label={`${t('schedule.open')}: ${send.templateName}`}
+                  >
+                    {t('schedule.open')}
+                  </Button>
+                </Group>
+                <ScheduledSend send={send} />
+              </Stack>
+            </Paper>
+          ))}
+        </Stack>
+      )}
       <Paper withBorder p="lg" radius="lg" aria-busy={loading || undefined}>
         <Group justify="space-between" mb="md">
           <Title order={2} size="h3">

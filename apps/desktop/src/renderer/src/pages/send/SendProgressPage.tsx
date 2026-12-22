@@ -41,6 +41,7 @@ import {
   useSendProblems,
 } from '../../api/queries';
 import { DoNotEmailButton } from '../../components/DoNotEmailButton';
+import { ScheduledSend } from '../../components/ScheduledSend';
 
 /** The reason codes the engine records, in plain words. */
 function reasonKey(errorCode: string | null): string {
@@ -115,7 +116,7 @@ function SendProgress({ send }: { send: SendSummary }) {
       <Paper withBorder radius="lg" p="lg">
         <Stack gap="md">
           <Announcer send={send} total={total} />
-          <Status send={send} total={total} />
+          {send.schedule ? <ScheduledSend send={send} /> : <Status send={send} total={total} />}
           <Progress
             value={total ? (settled / total) * 100 : 100}
             size="lg"
@@ -270,7 +271,9 @@ function Announcer({ send, total }: { send: SendSummary; total: number }) {
         ? t('progress.stopped', { count: counts.pending + counts.sending })
         : send.status === 'paused'
           ? t(`progress.paused.${send.pauseReason ?? 'user'}`)
-          : '';
+          : send.schedule
+            ? t(`history.schedules.${send.schedule}`)
+            : '';
   // Only a new moment changes what is read out (state adjusted while rendering).
   const [spoken, setSpoken] = useState({ moment, message });
   if (spoken.moment !== moment) setSpoken({ moment, message });
@@ -384,7 +387,8 @@ function Controls({ send }: { send: SendSummary }) {
             {t('progress.pause')}
           </Button>
         )}
-        {!send.running && send.status !== 'finished' && left > 0 && (
+        {/* A send that starts by itself has its own choices (ScheduledSend), not these. */}
+        {!send.running && send.status !== 'finished' && left > 0 && !send.schedule && (
           <Button
             leftSection={<IconPlayerPlay size={16} />}
             loading={resume.isPending}
@@ -396,7 +400,8 @@ function Controls({ send }: { send: SendSummary }) {
             {t('progress.resume')}
           </Button>
         )}
-        {(send.running || (send.status !== 'finished' && send.status !== 'stopped')) && (
+        {(send.running ||
+          (send.status !== 'finished' && send.status !== 'stopped' && !send.schedule)) && (
           <Button
             variant="subtle"
             color="red"

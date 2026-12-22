@@ -1,6 +1,7 @@
 import {
   Alert,
   Button,
+  Checkbox,
   Group,
   Loader,
   Paper,
@@ -9,8 +10,14 @@ import {
   Title,
   VisuallyHidden,
 } from '@mantine/core';
-import type { SenderInfo } from '@postloom/contracts';
-import { IconAlertTriangle, IconSend } from '@tabler/icons-react';
+import type { LocalDateTimeInfo, SenderInfo } from '@postloom/contracts';
+import { daysToSend } from '@postloom/core';
+import {
+  IconAlertTriangle,
+  IconCalendarClock,
+  IconInfoCircle,
+  IconSend,
+} from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
@@ -19,9 +26,12 @@ import {
   useAccounts,
   useCheckList,
   usePreferences,
+  useScheduleOptions,
+  useScheduleSend,
   useStartSend,
   type CheckListInput,
 } from '../../api/queries';
+import { useTimeIsUsable, WhenPicker } from '../../components/WhenPicker';
 
 /** "Always ask me before sending": the seconds to change your mind after pressing Send. */
 export const LAST_CHANCE_SECONDS = 10;
@@ -44,12 +54,30 @@ export function ConfirmStep({ check, senderId, senders }: ConfirmStepProps) {
   const preferences = usePreferences();
   // Seconds left before sending starts, or null when not counting down.
   const [countdown, setCountdown] = useState<number | null>(null);
+  // "Send later": the time picker is open. Nothing is scheduled until its own button is pressed.
+  const [later, setLater] = useState(false);
+  const [picked, setPicked] = useState<LocalDateTimeInfo | null>(null);
+  // Off unless the person switches it on, for this send only.
+  const [carryOn, setCarryOn] = useState(false);
+  const schedule = useScheduleSend();
+  const options = useScheduleOptions();
+  const when = picked ?? options.data?.suggested ?? null;
+  const timeUsable = useTimeIsUsable(later ? when : null);
 
   const startSending = () => {
-    start.mutate(check, {
-      onSuccess: (send) => void navigate(`/send/${send.id}`),
-    });
+    start.mutate(
+      // The choice is sent only where it was offered.
+      { ...check, ...(overToday && { carryOn }) },
+      { onSuccess: (send) => void navigate(`/send/${send.id}`) },
+    );
   };
+  const count = result.data?.toSendRows.length ?? 0;
+  const remaining = result.data?.remainingToday ?? 0;
+  const perDay = result.data?.dailyLimit ?? 0;
+  /** Sending now, more people than this account may still email today. */
+  const overToday = result.data !== undefined && count > remaining;
+  /** On a day of its own, more people than this account may email in a day. */
+  const overADay = result.data !== undefined && count > perDay;
 
   useEffect(() => {
     if (countdown === null) return;
@@ -69,7 +97,6 @@ export function ConfirmStep({ check, senderId, senders }: ConfirmStepProps) {
   }, [countdown]);
 
   if (!result.data || !sender) return <Loader size="sm" />;
-  const count = result.data.toSendRows.length;
   const minutes = Math.max(1, Math.ceil((count * sender.effective.delayMs.value) / 60_000));
 
   return (
@@ -84,12 +111,65 @@ export function ConfirmStep({ check, senderId, senders }: ConfirmStepProps) {
           })}
         </Text>
         <Text c="var(--pl-ink-soft)">{t('send.confirm.time', { count: minutes, minutes })}</Text>
-        <Text size="sm" c="var(--pl-muted)">
-          {t('send.confirm.notSaved')}
-        </Text>
-        {start.error && (
+        {!later && (
+          <Text size="sm" c="var(--pl-muted)">
+            {t('send.confirm.notSaved')}
+          </Text>
+        )}
+        {!later && overToday && (
+          <Alert color="yellow" icon={<IconInfoCircle />} role="note" data-testid="over-today">
+            <Stack gap="xs">
+              <Text size="sm">
+                {remaining > 0
+                  ? t('send.confirm.overToday', { remaining, count })
+                  : t('send.confirm.overTodayNone')}
+              </Text>
+              <CarryOnChoice
+                checked={carryOn}
+                onChange={setCarryOn}
+                help={t('send.confirm.carryOnHelpOver', {
+                  days: daysToSend(count, remaining, perDay),
+                })}
+              />
+            </Stack>
+          </Alert>
+        )}
+        {later && (
+          <Stack gap="sm" data-testid="send-later">
+            <Title order={3} size="h4">
+              {t('send.confirm.laterTitle')}
+            </Title>
+            {options.data && when ? (
+              <WhenPicker value={when} onChange={setPicked} options={options.data} />
+            ) : (
+              <Loader size="sm" />
+            )}
+            <Text size="sm" c="var(--pl-ink-soft)">
+              {t('send.confirm.laterNeeds')}
+            </Text>
+            {overADay && (
+              <Text size="sm" data-testid="over-a-day">
+                {t('send.confirm.overFirstDay', {
+                  perDay,
+                  count,
+                  days: daysToSend(count, perDay, perDay),
+                })}
+              </Text>
+            )}
+            <CarryOnChoice
+              checked={carryOn}
+              onChange={setCarryOn}
+              help={
+                overADay
+                  ? t('send.confirm.carryOnHelpOver', { days: daysToSend(count, perDay, perDay) })
+                  : t('send.confirm.carryOnHelp')
+              }
+            />
+          </Stack>
+        )}
+        {(start.error ?? schedule.error) && (
           <Alert color="red" icon={<IconAlertTriangle />} role="alert">
-            {t(errorKey(start.error))}
+            {t(errorKey(start.error ?? schedule.error))}
           </Alert>
         )}
         {/* Read out once when the wait starts, not every second. */}
@@ -98,19 +178,60 @@ export function ConfirmStep({ check, senderId, senders }: ConfirmStepProps) {
             ? ''
             : t('send.confirm.countdownAnnounce', { count: LAST_CHANCE_SECONDS })}
         </VisuallyHidden>
-        {countdown === null ? (
-          <Button
-            size="md"
-            leftSection={<IconSend size={18} />}
-            loading={start.isPending}
-            disabled={!preferences.data}
-            onClick={() => {
-              if (preferences.data?.confirmBeforeSend) setCountdown(LAST_CHANCE_SECONDS);
-              else startSending();
-            }}
-          >
-            {t('send.confirm.send')}
-          </Button>
+        {later ? (
+          <Group>
+            <Button
+              size="md"
+              leftSection={<IconCalendarClock size={18} />}
+              loading={schedule.isPending}
+              disabled={!when || !timeUsable}
+              onClick={() => {
+                if (!when) return;
+                schedule.mutate(
+                  { ...check, when: { local: when }, carryOn },
+                  { onSuccess: (send) => void navigate(`/send/${send.id}`) },
+                );
+              }}
+            >
+              {t('send.confirm.schedule')}
+            </Button>
+            <Button
+              variant="default"
+              onClick={() => {
+                setLater(false);
+                setCarryOn(false);
+              }}
+            >
+              {t('send.confirm.notLater')}
+            </Button>
+          </Group>
+        ) : countdown === null ? (
+          <Group>
+            <Button
+              size="md"
+              leftSection={<IconSend size={18} />}
+              loading={start.isPending}
+              disabled={!preferences.data}
+              onClick={() => {
+                if (preferences.data?.confirmBeforeSend) setCountdown(LAST_CHANCE_SECONDS);
+                else startSending();
+              }}
+            >
+              {t('send.confirm.send')}
+            </Button>
+            <Button
+              size="md"
+              variant="default"
+              leftSection={<IconCalendarClock size={18} />}
+              disabled={start.isPending}
+              onClick={() => {
+                setLater(true);
+                setCarryOn(false);
+              }}
+            >
+              {t('send.confirm.later')}
+            </Button>
+          </Group>
         ) : (
           <Group>
             <Text fw={600} aria-hidden>
@@ -130,5 +251,28 @@ export function ConfirmStep({ check, senderId, senders }: ConfirmStepProps) {
         )}
       </Stack>
     </Paper>
+  );
+}
+
+/** "Carry on by itself the next day": the person's choice for this send, never on by default. */
+function CarryOnChoice({
+  checked,
+  onChange,
+  help,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  help: string;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Checkbox
+      checked={checked}
+      onChange={(event) => {
+        onChange(event.currentTarget.checked);
+      }}
+      label={t('send.confirm.carryOn')}
+      description={checked ? help : `${help} ${t('send.confirm.carryOnOff')}`}
+    />
   );
 }

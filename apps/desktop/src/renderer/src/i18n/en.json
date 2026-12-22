@@ -896,7 +896,7 @@
         "noAddress_other": "{{count}} rows have no email address.",
         "invalidAddress": "{{count}} row has an email address that isn't valid.",
         "invalidAddress_other": "{{count}} rows have an email address that isn't valid.",
-        "overDailyLimit": "This is {{count}} emails, but this account can send only {{remaining}} more today.",
+        "overDailyLimit": "This is {{count}} emails, but this account can send only {{remaining}} more today ({{perDay}} a day). Sending them all takes about {{days}} days.",
         "emptyDetail": "“{{field}}” is empty for {{count}} person, so a gap will appear in their email.",
         "emptyDetail_other": "“{{field}}” is empty for {{count}} people, so a gap will appear in their emails.",
         "duplicate": "{{count}} row repeats an address from an earlier row.",
@@ -917,7 +917,7 @@
         "attachmentOutside": "Some files come from a folder you haven't used before: {{folder}}",
         "attachmentOutside_other": "Some files come from folders you haven't used before, like {{folder}}"
       },
-      "overLimitHelp": "Leave out the rows over the limit and send them tomorrow. If your account allows more, open Senders & accounts and choose Edit on the account to change its daily limit.",
+      "overLimitHelp": "You can still send: the send stops when it reaches the limit. On the last step you can choose to let Postloom carry on by itself the next day; otherwise it waits for you. You can also leave out the rows over the limit, or, if your account allows more, open Senders & accounts and choose Edit on the account to change its daily limit.",
       "previewTitle": "Preview each person's email",
       "person": "Person {{current}} of {{total}}",
       "previous": "Previous person",
@@ -950,7 +950,19 @@
       "countdown": "Sending in {{count}} second…",
       "countdown_other": "Sending in {{count}} seconds…",
       "cancel": "Don't send yet",
-      "countdownAnnounce": "Sending starts in {{count}} seconds. Press Don't send yet to stop it."
+      "countdownAnnounce": "Sending starts in {{count}} seconds. Press Don't send yet to stop it.",
+      "later": "Send later",
+      "laterTitle": "When should it start?",
+      "laterNeeds": "Your computer must be on and awake, and Postloom running, at that time. If it isn't, nothing is sent and Postloom asks you what to do when you next open it.",
+      "schedule": "Schedule this send",
+      "notLater": "Back",
+      "overToday": "This account can send {{remaining}} more today, so {{remaining}} of the {{count}} go out today and the send then pauses at the daily limit.",
+      "overTodayNone": "This account has reached its daily limit for today, so nothing goes out until tomorrow.",
+      "overFirstDay": "This account can send {{perDay}} a day, so the {{count}} emails take about {{days}} days.",
+      "carryOn": "Carry on by itself the next day",
+      "carryOnHelpOver": "Postloom starts again at the same time each day until everyone has their email: about {{days}} days. Your computer must be on and awake, with Postloom running.",
+      "carryOnHelp": "If this account reaches its daily limit, Postloom starts again at the same time the next day. Your computer must be on and awake, with Postloom running.",
+      "carryOnOff": "Without this, the send pauses at the limit and waits for you to carry on."
     }
   },
   "progress": {
@@ -1144,7 +1156,13 @@
       "stopped": "Stopped",
       "finished": "Finished"
     },
-    "open": "Open {{template}} from {{when}}"
+    "open": "Open {{template}} from {{when}}",
+    "schedules": {
+      "scheduled": "Scheduled",
+      "carryingOn": "Carrying on tomorrow",
+      "missed": "Missed",
+      "onHold": "On hold"
+    }
   },
   "help": {
     "title": "Help",
@@ -1223,6 +1241,57 @@
       "usePassword": "Use a password instead",
       "useSignIn": "← Sign in with Microsoft instead",
       "signedInWith": "Signed in with Microsoft"
+    }
+  },
+  "schedule": {
+    "date": "Date",
+    "time": "Time",
+    "zone": "Times are as on this computer's clock ({{zone}}).",
+    "zoneOther": "Times are in {{zone}} time, where this send was scheduled.",
+    "startsAt": "It will start on {{when}}.",
+    "skipped": "The clocks go forward then, so that time doesn't happen. It will start at the next minute that does: {{when}}.",
+    "repeated": "The clocks go back then, so that time happens twice. It will start the first time: {{when}}.",
+    "problems": {
+      "past": "That time has already passed. Pick a time that is still to come.",
+      "tooFar": "That is more than 30 days away. Pick a time within the next 30 days.",
+      "invalid": "That date or time doesn't exist. Pick another one."
+    },
+    "here": "{{when}} ({{here}} on this computer)",
+    "homeTitle": "Scheduled sends",
+    "cardTitle": "{{template}} to {{file}}",
+    "people": "{{count}} email from {{sender}}",
+    "people_other": "{{count}} emails from {{sender}}",
+    "state": {
+      "scheduled": "Scheduled for {{when}}.",
+      "carryingOn": "{{sent}} sent so far. The other {{left}} go out on {{when}}.",
+      "missed": "This was due on {{when}}, but it didn't start: the computer was off or asleep, or Postloom wasn't running. Nothing was sent.",
+      "onHold": "On hold. This send was about to start by itself, but something it uses has changed. Nothing was sent."
+    },
+    "needs": "Your computer must be on and awake, and Postloom running, at that time.",
+    "carriesOn": "If it reaches the daily limit, it carries on by itself the next day at the same time.",
+    "carriesOnNot": "If it reaches the daily limit, it pauses and waits for you.",
+    "sendNow": "Send now",
+    "changeTime": "Change the time",
+    "newTime": "Pick a new time",
+    "cancel": "Cancel this send",
+    "dontSend": "Don't send",
+    "dontCarryOn": "Don't carry on by itself",
+    "doCarryOn": "Carry on by itself",
+    "open": "Open",
+    "changeTitle": "Change the time",
+    "saveTime": "Save the new time",
+    "keepTime": "Keep the time",
+    "held": {
+      "checking": "Checking what changed…",
+      "sender": "The sender's From address or email account has changed since you scheduled this send. Check the sender in Senders & accounts. If the change is what you want, send now.",
+      "files": "A file to attach is missing, private or too big for row {{rows}}. Put the file back, then check again. Or send to the others: that person gets no email and is listed as not sent.",
+      "files_other": "Files to attach are missing, private or too big for rows {{rows}}. Put the files back, then check again. Or send to the others: those people get no email and are listed as not sent.",
+      "filesMore": "{{rows}} and {{count}} more",
+      "nothing": "Everything this send uses looks right now. You can send it.",
+      "checkAgain": "I've fixed it, check again",
+      "sendAnyway": "Send now",
+      "sendOthers": "Send to the others",
+      "openSenders": "Open Senders & accounts"
     }
   }
 }

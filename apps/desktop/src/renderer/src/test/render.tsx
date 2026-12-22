@@ -4,7 +4,10 @@ import {
   DEFAULT_PREFERENCES,
   type DoNotEmailEntry,
   type EmailAccountInfo,
+  type HoldReasonsInfo,
   type IpcResult,
+  type ScheduleChoice,
+  type ScheduleTimePreview,
   type SendPerson,
   type SendSummary,
   type SenderInfo,
@@ -97,6 +100,25 @@ export const sampleSend: SendSummary = {
   createdAt: '2026-09-25T09:00:00.000Z',
   startedAt: '2026-09-25T09:00:01.000Z',
   finishedAt: null,
+  schedule: null,
+  scheduledFor: null,
+  scheduledZone: null,
+  carryOn: false,
+};
+
+/** A send scheduled for 9:00 the next morning in Kolkata, not yet started. */
+export const scheduledSend: SendSummary = {
+  ...sampleSend,
+  id: 'send2',
+  status: 'ready',
+  running: false,
+  counts: { pending: 3, sending: 0, sent: 0, failed: 0, skipped: 0, uncertain: 0 },
+  current: null,
+  etaMs: 0,
+  startedAt: null,
+  schedule: 'scheduled',
+  scheduledFor: '2026-09-26T03:30:00.000Z',
+  scheduledZone: 'Asia/Kolkata',
 };
 
 type DeepPartial<T> = { [K in keyof T]?: Partial<T[K]> };
@@ -210,6 +232,30 @@ export function mockApi(overrides: DeepPartial<PostloomApi> = {}): PostloomApi {
       problems: vi.fn(() => ok([])),
       exportReport: vi.fn(() => ok({ saved: true, fileName: 'Payment reminder 2026-09-25.csv' })),
       findPeople: vi.fn(() => ok([] as SendPerson[])),
+      schedule: vi.fn(() => ok(scheduledSend)),
+      scheduleOptions: vi.fn(() =>
+        ok({
+          zone: 'Asia/Kolkata',
+          suggested: { year: 2026, month: 9, day: 26, hour: 9, minute: 0 },
+          firstDay: '2026-09-25',
+          lastDay: '2026-10-25',
+        }),
+      ),
+      previewTime: vi.fn((choice: ScheduleChoice) =>
+        ok<ScheduleTimePreview>({
+          problem: null,
+          scheduledFor: '2026-09-26T03:30:00.000Z',
+          local: choice.local,
+          zone: choice.zone ?? 'Asia/Kolkata',
+          adjusted: 'none',
+        }),
+      ),
+      changeTime: vi.fn(() => ok(scheduledSend)),
+      cancelSchedule: vi.fn(() =>
+        ok<SendSummary>({ ...scheduledSend, status: 'stopped', schedule: null }),
+      ),
+      setCarryOn: vi.fn(() => ok(scheduledSend)),
+      heldBecause: vi.fn(() => ok<HoldReasonsInfo>({ senderChanged: false, attachments: [] })),
       ...overrides.sends,
     },
     doNotEmail: {
