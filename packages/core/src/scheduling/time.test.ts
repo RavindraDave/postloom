@@ -6,7 +6,6 @@ import {
   classifyDue,
   isLocalDateTime,
   isTimeZone,
-  lowerDailyLimit,
   SCHEDULE_FURTHEST_DAYS,
   SCHEDULE_LATE_WINDOW_MS,
   toInstant,
@@ -429,33 +428,6 @@ describe('toLocalTime', () => {
   });
 });
 
-describe('lowerDailyLimit', () => {
-  it('uses the lower of the recorded and the current limit', () => {
-    expect(lowerDailyLimit(450, 500)).toBe(450);
-    expect(lowerDailyLimit(450, 300)).toBe(300);
-    expect(lowerDailyLimit(450, 450)).toBe(450);
-    expect(lowerDailyLimit(450.9, 2000)).toBe(450);
-    expect(lowerDailyLimit(450, 0)).toBe(0);
-  });
-
-  it('ignores a value that is not a limit', () => {
-    expect(lowerDailyLimit(450, Number.NaN)).toBe(450);
-    expect(lowerDailyLimit(450, -1)).toBe(450);
-    expect(lowerDailyLimit(Number.NaN, 300)).toBe(300);
-  });
-
-  it('never goes above either', () => {
-    fc.assert(
-      fc.property(fc.nat(100_000), fc.nat(100_000), (recorded, current) => {
-        const limit = lowerDailyLimit(recorded, current);
-        expect(limit).toBeLessThanOrEqual(recorded);
-        expect(limit).toBeLessThanOrEqual(current);
-        expect([recorded, current]).toContain(limit);
-      }),
-    );
-  });
-});
-
 describe('the clock', () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -471,7 +443,6 @@ describe('the clock', () => {
         classifyDue(utc('2027-03-01T09:05Z'), utc('2027-03-01T09:00Z')),
         checkScheduleTime(utc('2027-03-01T09:00Z'), utc('2027-03-02T09:00Z')),
         carryOnTime(utc('2027-03-27T09:30Z'), { hour: 9, minute: 0 }, 'Europe/London'),
-        lowerDailyLimit(450, 300),
         isLocalDateTime(at(2028, 2, 29, 0)),
         isTimeZone('America/Santiago'),
       ]);

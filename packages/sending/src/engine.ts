@@ -185,8 +185,6 @@ export async function runSend(options: EngineOptions): Promise<Outcome> {
   for (;;) {
     const early = await stopOrPause();
     if (early) return early;
-    if ((await store.sentToday()) >= options.dailyLimit) return pause('dailyLimit');
-
     const person = await store.nextPending();
     if (!person) {
       await store.setStatus('finished');
@@ -194,6 +192,8 @@ export async function runSend(options: EngineOptions): Promise<Outcome> {
       await progress(true);
       return { status: 'finished' };
     }
+    // Only with someone still to email: a list that exactly fills the day is finished, not paused.
+    if ((await store.sentToday()) >= options.dailyLimit) return pause('dailyLimit');
 
     // The gap between emails, so the provider doesn't see a burst.
     if (sentBefore && options.delayMs > 0) {

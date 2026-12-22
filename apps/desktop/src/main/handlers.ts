@@ -11,6 +11,7 @@ import { collectFields, writeDocumentSchema, type WriteDocument } from '@postloo
 import { compileMjml, openMailer, sendEmail } from '@postloom/email';
 import { createAccountHandlers, type AccountDeps } from './accounts';
 import { createAssetHandlers, type AssetDeps } from './assets';
+import { utcDay } from '@postloom/sending';
 import { applyHistoryRetention, createDataHandlers, type DataStore } from './data';
 import { buildDiagnostics } from './diagnostics';
 import { assertNotOnDoNotEmailList, createDoNotEmailHandlers } from './do-not-email';
@@ -26,7 +27,7 @@ import {
   type RunnerEvents,
   type SendRunner,
 } from './send-runner';
-import { createSendService, type SendService } from './sends';
+import { createSendService, type SendClock, type SendService } from './sends';
 import { createTemplateTestHandler } from './template-test';
 import type { IpcHandlers } from './ipc-router';
 import type { UpdateChecker } from './updates';
@@ -53,6 +54,8 @@ export interface HandlerDeps extends Omit<AccountDeps, 'repos'>, Partial<Omit<As
   openMailer?: typeof openMailer;
   /** Shows a notification from the computer. */
   notify?: (title: string, body: string) => void;
+  /** The clock and connection scheduled sends go by (the computer's own unless a test sets them). */
+  clock?: Partial<SendClock>;
   saveFile?: (suggestedName: string, csv: string) => Promise<string | null>;
   /** Backups and the data folder (tests fake it). */
   dataStore?: DataStore;
@@ -100,6 +103,7 @@ export function createMainServices({
   createSendRunner,
   openMailer: mailerFor = openMailer,
   notify,
+  clock,
   saveFile,
   dataStore = noDataStore,
   updates = noUpdates,
@@ -110,6 +114,7 @@ export function createMainServices({
   const accountDeps = { ...rest, tokens };
   const renewAccessToken: RenewForAccount = async (accountId, renew) =>
     tokens.accessToken(await repos.accounts.get(accountId), renew);
+  const clockNow = clock?.now;
   const lists = createListService({ repos, pickSpreadsheetFile, ...(todayUtc && { todayUtc }) });
   const sends = createSendService({
     repos,
@@ -121,9 +126,19 @@ export function createMainServices({
     createRunner: (events) =>
       createSendRunner
         ? createSendRunner(events, renewAccessToken)
-        : createInProcessRunner({ repos, openMailer: mailerFor, renewAccessToken }, events),
+        : createInProcessRunner(
+            {
+              repos,
+              openMailer: mailerFor,
+              renewAccessToken,
+              // The daily count follows the same clock as the schedules.
+              ...(clockNow && { today: () => utcDay(new Date(clockNow())) }),
+            },
+            events,
+          ),
     ...(notify && { notify }),
     ...(saveFile && { saveFile }),
+    clock,
   });
 
   const loadPreferences = () => loadSavedPreferences(repos);

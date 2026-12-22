@@ -1,6 +1,6 @@
 # ADR 0009: Scheduled sends without a system service
 
-- **Status:** Proposed
+- **Status:** Accepted (owner's decisions recorded below; slices 1-3 built)
 - **Date:** 2026-12-22
 - **Deciders:** Ravindra Dave
 
@@ -12,13 +12,13 @@ Decided by the owner, and not reopened here:
 - Postloom may **open when you sign in** (opt-in, offered when something is scheduled) and stay in the tray / menu bar with its window closed.
 - **Nothing sends while the computer is off or asleep.** Postloom never wakes the computer.
 - A **missed send asks** before going out late.
-- A send that reached the daily limit **carries on the next day**.
+- A send that reached the daily limit **carries on the next day, only when the person chose that for the send**. Never by default.
 
 What the code gives us today (checked in `apps/desktop/src/main` and `packages/db`, `packages/sending`):
 - Sending runs only while the app runs; a single-instance lock guarantees one app per database (`index.ts`).
 - A send freezes its template version, its people (`send_recipients`) and its wait and daily limit (`resolved_settings_json`) when it is created (`sends:start`). The sender's name, address, signature and brand are read again each time the send starts (`prepareJob`).
-- "Do not email" is applied only when the send is created (`lists.check`). Attachments are checked at creation and again just before each email (`readAttachments`).
-- The daily limit is counted per **UTC day** (`daily_usage`, `utcDay`). Reaching it pauses the send (`dailyLimit`) and a person must press Resume. The Check step refuses a list longer than today's remaining limit (`overDailyLimit` is "must fix").
+- "Do not email" is applied when the send is created (`lists.check`) and **read again by the sending engine before every email and every retry** (`withoutDoNotEmail` in `packages/sending`). Scheduling adds nothing to that and must not duplicate it. Attachments are checked at creation and again just before each email (`readAttachments`).
+- The daily limit is counted per **UTC day** (`daily_usage`, `utcDay`). Reaching it pauses the send (`dailyLimit`) and a person must press Resume. Since [ADR 0011](0011-account-daily-limit.md) the limit is worked out afresh each time a send starts or carries on (`accountDailyLimit`), not frozen with the send. The Check step refuses a list longer than today's remaining limit (`overDailyLimit` is "must fix").
 - Sleep pauses running sends and waking resumes them (`watchSleep`). After a crash, anyone mid-send becomes `uncertain` and the send pauses as `interrupted` ([ADR 0008](0008-sending-engine.md)).
 - `sends.status` has a CHECK constraint (`draft`, `ready`, `sending`, `paused`, `stopped`, `finished`). `ready` exists and means "created, not started". `pause_reason` has no constraint.
 - A sender or account used by any send can't be deleted (`guardInUse`).
@@ -37,17 +37,19 @@ A small scheduler in the main process decides what is due. It never trusts a lon
 - at start-up, after `recoverInterrupted`;
 - every 30 seconds;
 - on `powerMonitor` `resume` and `unlock-screen`;
-- after any schedule is made, changed or cancelled.
+- after a schedule is changed, and whenever a send ends (its account is free again).
 
-The same scheduler handles both cases: a send's **first start** and its **carry-on** after the daily limit. Both are "this send has a `scheduled_for` time".
+Looks never overlap: one asked for during another runs straight after it.
 
-### 2. Data model (migration `0007-scheduled-sends`, or the next free number)
+The same scheduler handles both cases: a send's **first start** and, where the person chose it, its **carry-on** after the daily limit. Both are "this send has a `scheduled_for` time".
+
+### 2. Data model (migration `0008-scheduled-sends`)
 New nullable columns on `sends`; no table rebuild, no new status values:
 
 | Column | Meaning |
 |---|---|
 | `scheduled_for` | The instant (UTC, ISO) of the next automatic start. Null = nothing automatic. |
-| `scheduled_zone` | The time zone (IANA name) the person chose the time in, for display. |
+| `scheduled_zone` | The time zone (IANA name) the person chose the time in, for display and for carrying on. Kept when the send starts. |
 | `missed_at` | Set when a start was found too late; cleared by the person's answer. |
 
 Plus an index on `scheduled_for`. States are read from what already exists:
@@ -56,7 +58,9 @@ Plus an index on `scheduled_for`. States are read from what already exists:
 - **Missed:** either of the above with `missed_at` set.
 - **Needs a look:** `status = 'paused'` with the new `pause_reason` value `changed` (see §5).
 
-`resolved_settings_json` gains optional fields (JSON, no migration): `fromAddress` (the sender's address when scheduled) and `startLocalTime` (the time of day used for carry-on). Old rows have neither and behave as today.
+`resolved_settings_json` gains optional fields (JSON, no migration): `carryOn` (the person's choice, for this send, to carry on by itself after the daily limit; absent means no), `fromAddress` (the sender's address when scheduled) and `startLocalTime` (the time of day used for carry-on). Old rows have none of them and behave as before: in particular an existing send paused at the daily limit never starts by itself.
+
+Any other change of a send's state (started, paused, stopped or finished, by a person or by sending) clears `scheduled_for` and `missed_at`, so a stale time can never fire.
 
 History retention and "clear History" already touch only `finished` and `stopped` sends, so a scheduled send is never deleted by them. Cancelling a schedule sets `stopped`.
 
@@ -64,12 +68,14 @@ History retention and "clear History" already touch only `finished` and `stopped
 - A start is **claimed** with one conditional update: `status → 'sending'`, `scheduled_for → NULL`, only where the row is still scheduled, due and not missed. One row changed means "start it"; zero means someone else already did. Together with the single-instance lock, a schedule can fire once at most.
 - Who gets an email is still governed by ADR 0008: only `pending` people are sent to, each claimed before the server is contacted. A send that started twice still could not email anyone twice.
 - If Postloom dies between the claim and the first email, the next start finds the send `sending`, and `recoverInterrupted` pauses it as `interrupted`. **An interrupted send never restarts by itself**; a notification asks the person. This costs one click after a rare crash and keeps ADR 0008's rule intact.
-- **After restoring a backup** (or opening a database copied from another computer), every schedule in it is marked missed and asks. A backup may hold a schedule that has since gone out.
+- **After restoring a backup** (from Settings, or the newest backup after a damaged file), every schedule in it is marked missed and asks. A backup may hold a schedule that has since gone out.
+- A database **copied from another computer** is not detected as such. Its saved passwords and sign-ins can't be read there (they are encrypted by that computer's keychain), so a scheduled start pauses as `auth` before anything is sent.
+- Only one send per account runs at a time, and the account is taken before anything is awaited, so a start by hand and a scheduled start in the same instant can't both get it.
 
 ### 4. Late, asleep, clock and time zones
-- **On time or a little late:** if the scheduler first notices a due send within **10 minutes** of its time (the computer woke at 9:04), it starts. Before starting after a wake it waits for the network, up to 60 seconds.
+- **On time or a little late:** if the scheduler first notices a due send within **10 minutes** of its time (the computer woke at 9:04), it starts. Without a network connection (as far as the computer can tell) it does not start; it waits, and is missed like any other send if the connection isn't back within the 10 minutes. This replaces the proposed "wait up to 60 seconds, then start anyway", which would leave a half-started send paused with nobody there.
 - **Missed:** noticed more than 10 minutes late (computer off, asleep, Postloom closed). `missed_at` is set, nothing is sent, and Postloom asks: *"This was due yesterday at 9:00. Send it now · Pick a new time · Don't send."* With the window closed, a notification and the tray icon say so.
-- **Waiting for the account:** only one send per account runs at a time. A send that is due while its account is busy starts when the other finishes; that is not "missed".
+- **Waiting for the account:** only one send per account runs at a time. A send that is due (on time) while its account is busy starts when the other finishes; that is not "missed", however long the other takes, as long as Postloom kept looking. If the looking itself stopped for more than 10 minutes meanwhile (sleep, a clock jump), it is missed and asks. The wait is kept in memory only: after a restart the usual 10-minute rule applies.
 - **What time means:** the person picks a date and a time on their computer's clock. It is converted once, with that day's summer-time rule, to an instant, and the instant is what fires. So a change to summer time between scheduling and sending keeps "9:00 on the clock", and travelling to another time zone keeps the original moment. When the computer's zone differs from `scheduled_zone`, both are shown ("9:00 Kolkata time, 4:30 here").
 - A time skipped by the clocks going forward moves to the next real minute; a time that happens twice uses the first. The picker shows the result before saving.
 - **Clock changes:** the computer's clock is trusted. Moved forward, a send may become due (and "missed" if far past). Moved back, it waits. Daily counts follow the same clock; the provider's own limit remains the real ceiling.
@@ -80,21 +86,39 @@ History retention and "clear History" already touch only `finished` and `stopped
 |---|---|---|
 | Template (words, layout, subject) | **Frozen** as a template version, as today | Not re-read. The Scheduled card says "uses the template as it was on <date>". |
 | The people and their details | **Frozen** in `send_recipients`, as today | Not re-read from the spreadsheet |
-| "Do not email" list | Applied | **Checked again.** Anyone added since is skipped with the same reason as at creation. Applied to every start and resume, not only scheduled ones, which makes PLAN.md §7.1 ("checked on every send") true. |
-| Daily limit | Recorded | **Worked out again;** the lower of the recorded and the current limit is used. A limit raised later does not speed up an existing send. |
+| "Do not email" list | Applied | **Nothing extra.** The sending engine already reads the list again before every email and retry, for every send, so anyone added since is skipped (`doNotEmail`). The scheduler does not repeat that check. |
+| Daily limit | Recorded (for the report) | **Read live** through `accountDailyLimit` ([ADR 0011](0011-account-daily-limit.md)), as for every start and resume. The proposed "lower of the recorded and the current limit" was dropped when ADR 0011 made the limit live for all sends. |
 | Wait between emails | **Frozen** | - |
 | Sender's name, signature, brand | Not frozen | Read at start, as today, so a fixed typo is used |
 | Sender still valid | `fromAddress` recorded | If the address changed or the sender moved to another account: **hold** (`changed`) and ask |
 | Account can sign in | Not tested (the test email before scheduling covers it) | Failing sign-in pauses as `auth`, as today, and a notification says so |
 | Attachments | Checked, as today | **All checked once before the first email.** If any is missing or now private: hold (`changed`) and ask "Send to the others · I've fixed it, check again · Don't send". Each file is still checked again just before its email. |
 
-A hold never sends anything. Every pause of an unattended send, other than the daily limit, raises a notification.
+A hold never sends anything. Every pause of an unattended send, other than a daily limit it will carry on from, raises a notification.
+
+These checks run only when a send starts **by itself**. When a person presses "Carry on" or "Send now" they are looking at it, and that is their decision; the per-email checks (attachments, "Do not email") still apply. If a scheduled send can't be got ready at all, it pauses as `auth` (the saved sign-in can't be used) or `changed`, with a notification.
+
+The start is claimed first (§3) and checked second, so a held send has already left the "scheduled" state and can't fire again.
 
 ### 6. Carrying on after the daily limit
-- When a send pauses at the daily limit, `scheduled_for` is set to **the next day at the time of day the send first started** (or was scheduled for). That is at least 24 hours after the first email, which suits providers that count a rolling 24 hours, and avoids starting at midnight UTC (05:30 in India).
-- The progress screen says: *"450 sent today. The other 120 go out tomorrow at 9:00. Change the time · Don't carry on."*
-- The Check step's `overDailyLimit` becomes "worth checking" with the number of days it will take, instead of "must fix". This delivers PLAN.md §8.4's "send the first N today, the rest tomorrow".
+- **Only when chosen for that send.** The person chooses it when scheduling (and, in slice 4, at the Check step for a list longer than the day allows). The choice is stored with the send (`carryOn`). Without it a send that reaches the daily limit pauses and waits for the person, exactly as before, with the usual notification.
+- With it, when the send pauses at the daily limit, `scheduled_for` is set to **the same time on the clock the next day**: the time of day the send was scheduled for (or first started), in the zone it was chosen in, on the next day by the calendar that is also a **later UTC day**. The daily count starts again with each UTC day, so an earlier moment would only stop at the limit again. "9:00" stays 9:00 across a summer-time change. That is about 24 hours after the first email, which suits providers that count a rolling 24 hours, and avoids starting at midnight UTC (05:30 in India).
+- The progress screen says: *"450 sent today. The other 120 go out tomorrow at 9:00. Change the time · Don't carry on."* "Don't carry on" clears the choice and the time; the send stays paused.
+- The Check step's `overDailyLimit` becomes "worth checking" with the number of days it will take, instead of "must fix" (slice 4). This delivers PLAN.md §8.4's "send the first N today, the rest tomorrow".
 - A missed carry-on asks, like any missed send.
+
+**Which pauses carry on by themselves: `dailyLimit` only.** The database call that sets the time (`carryOnAt`) refuses any other pause reason.
+
+| Pause | Carries on by itself? | Why |
+|---|---|---|
+| `dailyLimit` (Postloom's own count) | Yes, if chosen for the send | Expected and harmless: Postloom stopped before the provider had to. |
+| `providerLimit` (the provider says its own limit is used up) | **No** | It means Postloom's limit for this account is higher than the provider's real one, or the provider counts differently (a rolling day, other email sent from the mailbox). Trying again unattended, day after day, against a provider that is refusing is how accounts get blocked, and the same refusal text is used by some providers for accounts they have flagged. The person should see it once and lower the limit in Senders & accounts; from then on Postloom's own limit stops the send first and that does carry on. |
+| `senderRefused`, `accountBlocked`, `sandbox`, `refused`, `smtpOff`, `signInBlocked`, `ownMailboxFull` | **No** | The provider refused; waiting does not fix it. |
+| `auth`, `connection` | **No** | A person has to fix the sign-in or the connection. |
+| `interrupted` | **No** | Someone may or may not have been emailed; ADR 0008 says a person decides. |
+| `changed` (a hold) | **No** | A person has to look. |
+| `user` | **No** | The person paused it. |
+| `sleep` | Carries on when the computer wakes, as before (not through a schedule). | |
 
 ### 7. Staying open: close, quit, tray
 - **Background mode is on only while something is scheduled or carrying on.** With nothing scheduled, Postloom behaves exactly as today.
@@ -150,16 +174,18 @@ Store details, from Microsoft's documentation:
 ## Implementation slices
 Each is one PR and can ship alone. Slices 1-2 change nothing a person can see.
 
-1. **Time and due rules (`packages/core`).** Pure functions: local date-time + zone → instant (gap and repeat rules), `classifyDue(now, scheduledFor, grace)`, next-day carry-on time, the daily-limit "lower of two". *Accepted when:* property tests cover summer-time changes in both directions for at least three zones, and no function reads the real clock.
-2. **Data and claim (`packages/db`).** Migration, repository calls (`schedule`, `reschedule`, `cancel`, `claimDue`, `markMissed`, `dueSends`), restore marks schedules missed. *Accepted when:* the migration test upgrades a fixture of the previous schema; two concurrent `claimDue` calls on one send yield exactly one winner; retention never deletes a scheduled send.
-3. **Scheduler and start checks (main).** The scheduler with an injected clock and timer; the start checks of §5 inside `begin()`; carry-on after the daily limit; notifications. *Accepted when:* with a fake clock, tests show: on-time start, start at +9 minutes, missed at +11, account-busy wait, resume from sleep, held on a changed sender, held on a missing attachment, "Do not email" additions skipped, carry-on next day, nothing started after a simulated crash between claim and first email; the ADR 0008 randomised never-twice test still passes with schedules mixed in.
+1. **Time and due rules (`packages/core`). Done.** Pure functions: local date-time + zone → instant (gap and repeat rules), `classifyDue(now, scheduledFor, grace)`, next-day carry-on time, how far ahead. (The daily-limit "lower of two" was built and then removed: see §5.) *Accepted when:* property tests cover summer-time changes in both directions for at least three zones, and no function reads the real clock.
+2. **Data and claim (`packages/db`). Done.** Migration, repository calls (`schedule`, `reschedule`, `cancel`, `claimDue`, `markMissed`, `markAllMissed`, `dueSends`, `scheduled`, `carryOnAt`, `setCarryOn`), restore marks schedules missed. *Accepted when:* the migration test upgrades a fixture of the previous schema; two concurrent `claimDue` calls on one send yield exactly one winner; retention never deletes a scheduled send.
+3. **Scheduler and start checks (main). Done**, without screens: the send service offers `schedules.create`, `changeTime`, `cancel`, `sendNow`, `setCarryOn`, `heldBecause` and `afterRestore` for slice 4 to put behind IPC. The scheduler with an injected clock and timer; the start checks of §5 on every start a send makes by itself; carry-on after the daily limit when chosen; notifications. *Accepted when:* with a fake clock, tests show: on-time start, start at +9 minutes, missed at +11, account-busy wait, resume from sleep, held on a changed sender, held on a missing attachment, "Do not email" additions skipped, carry-on next day, nothing started after a simulated crash between claim and first email; the ADR 0008 randomised never-twice test still passes with schedules mixed in.
 4. **Screens.** "Send later", the Scheduled card, the missed and held questions, History labels, `overDailyLimit` as "worth checking", glossary and help article. *Accepted when:* E2E (clock set by a test-only variable ignored in installed builds, like the existing `POSTLOOM_TEST_*` hooks) schedules a send, advances the clock and sees it arrive at the test mail server; kills the app, restarts past the time and gets the missed question; axe is clean in light and dark.
 5. **Staying open and sign-in start.** Tray / menu bar, close-versus-quit, quit question, `--background`, the four sign-in mechanisms, the Store manifest extension, update handling, the Keychain check. *Accepted when:* E2E on three systems shows close keeps the process alive only while something is scheduled, and quit ends it; a packaging test asserts the appx manifest has Postloom's task with `Enabled="false"` and no `SlackStartup`; each "not verified" item above is ticked or recorded as a known limit in `docs/install.md`.
 6. **Docs.** User guide, install guide (sign-in start per system), threat model row (a schedule firing unattended), release notes.
 
-## Questions for the owner
-1. Is **10 minutes** the right "a little late" window, and **30 days** the furthest schedule?
-2. Carry-on at **the same time next day**: agreed, or should it be as early as the limit allows?
-3. Should carry-on apply to **every** send (proposed) or only when chosen at the Check step?
-4. Store build: is "one click in Windows Settings" acceptable for sign-in start, or is a small signed native helper worth an exception to ADR 0005?
-5. Linux: is "minimise instead of hide" acceptable?
+## Owner's decisions (22 December 2026)
+1. **10 minutes** is the "a little late" window, and **30 days** the furthest schedule.
+2. Carry-on is at **the same time the next day**.
+3. Carry-on happens **only when the person chose it for that send**, never by default. The choice is stored with the send.
+4. Store build: **people switch on sign-in start themselves** in Windows Settings. No native helper.
+5. Linux: **minimise instead of hide**.
+6. **No system service**, as before.
+7. MCP for AI agents ([ADR 0010](0010-mcp-for-ai-agents.md)) is on hold and stays Proposed.

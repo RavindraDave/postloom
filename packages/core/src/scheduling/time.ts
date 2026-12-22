@@ -210,15 +210,3 @@ export function toLocalTime(instantMs: number, zone: string): LocalTime {
   const { hour, minute } = toLocalDateTime(instantMs, zone);
   return { hour, minute };
 }
-
-/**
- * The daily limit a send uses when it starts by itself: the lower of the one
- * recorded when it was made and today's. A limit raised later never speeds
- * up a send already made; one lowered later is respected.
- */
-export function lowerDailyLimit(recorded: number, current: number): number {
-  const valid = (value: number) => Number.isFinite(value) && value >= 0;
-  if (!valid(current)) return Math.floor(recorded);
-  if (!valid(recorded)) return Math.floor(current);
-  return Math.floor(Math.min(recorded, current));
-}

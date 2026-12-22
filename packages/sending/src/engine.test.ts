@@ -200,6 +200,18 @@ describe('sending engine', () => {
     expect(await repos.sends.counts(send.id)).toMatchObject({ sent: 2, pending: 2 });
   });
 
+  it('finishes, not pauses, when the last person was also the last the day allows', async () => {
+    await repos.usage.add(accountId, TODAY, 3);
+    const send = await makeSend(2);
+    const h = harness(send.id);
+    expect(await h.run({ dailyLimit: 5 })).toEqual({ status: 'finished' });
+    expect(h.sent).toHaveLength(2);
+    expect(await repos.sends.get(send.id)).toMatchObject({ status: 'finished' });
+    // With nobody left there is nothing to carry on with, even far over the limit.
+    const empty = await makeSend(0);
+    expect(await harness(empty.id).run({ dailyLimit: 1 })).toEqual({ status: 'finished' });
+  });
+
   it('tries again when the server says "not now", then succeeds', async () => {
     const send = await makeSend(1);
     const h = harness(send.id, (_e, call) =>
