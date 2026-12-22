@@ -30,6 +30,7 @@ type WriteManifest = (
 
 interface BuilderConfig {
   productName: string;
+  executableName: string;
   appx: Record<string, unknown> & { publisher: string };
 }
 
@@ -51,7 +52,8 @@ async function manifestFor(appx: Record<string, unknown>, dependencies = {}): Pr
   target.options = appx;
   target.packager = {
     appInfo: {
-      productFilename: config.productName,
+      // The program is named by `executableName`, as in electron-builder's AppInfo.
+      productFilename: config.executableName,
       productName: config.productName,
       companyName: 'R2DSolutions',
       description: 'Send beautiful, personalized emails from a spreadsheet.',
@@ -78,7 +80,7 @@ describe('the Microsoft Store package and starting at sign-in', () => {
     expect(manifest).not.toContain('Enabled="true"');
     // It starts the same program as the app itself, inside the <Extensions> of the app.
     expect(manifest).toMatch(
-      /<Application Id="Postloom" Executable="app\\Postloom\.exe"[\s\S]*<Extensions>[\s\S]*Category="windows\.startupTask" Executable="app\\Postloom\.exe"[\s\S]*<\/Extensions>\s*<\/Application>/,
+      /<Application Id="Postloom" Executable="app\\postloom\.exe"[\s\S]*<Extensions>[\s\S]*Category="windows\.startupTask" Executable="app\\postloom\.exe"[\s\S]*<\/Extensions>\s*<\/Application>/,
     );
   });
 
@@ -119,18 +121,18 @@ describe('the Microsoft Store package and starting at sign-in', () => {
     expect(
       startupTaskProblems(
         good.replace(
-          'Category="windows.startupTask" Executable="app\\Postloom.exe"',
+          'Category="windows.startupTask" Executable="app\\postloom.exe"',
           'Category="windows.startupTask" Executable="app\\other.exe"',
         ),
       ),
-    ).toEqual(['The startup task starts "app\\other.exe", but the app is "app\\Postloom.exe".']);
+    ).toEqual(['The startup task starts "app\\other.exe", but the app is "app\\postloom.exe".']);
     expect(
       startupTaskProblems(good.replace('DisplayName="Postloom" />', 'DisplayName="Slack" />')),
     ).toEqual(['The startup task is shown as "Slack", not "Postloom".']);
     expect(
       startupTaskProblems(
         good.replace(
-          /(windows\.startupTask" Executable="app\\Postloom\.exe") EntryPoint="Windows\.FullTrustApplication"/,
+          /(windows\.startupTask" Executable="app\\postloom\.exe") EntryPoint="Windows\.FullTrustApplication"/,
           '$1 EntryPoint="Other"',
         ),
       ),

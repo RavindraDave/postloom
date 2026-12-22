@@ -2,6 +2,6 @@
         <!-- Lets the person switch on "open at sign-in" for Postloom in Windows
              Settings > Apps > Startup (ADR 0009, section 8). Enabled="false": it
              never starts at sign-in unless they switch it on there. -->
-        <desktop:Extension Category="windows.startupTask" Executable="app\Postloom.exe" EntryPoint="Windows.FullTrustApplication">
+        <desktop:Extension Category="windows.startupTask" Executable="app\postloom.exe" EntryPoint="Windows.FullTrustApplication">
           <desktop:StartupTask TaskId="PostloomStartup" Enabled="false" DisplayName="Postloom" />
         </desktop:Extension>
