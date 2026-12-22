@@ -1,5 +1,5 @@
 import { AppError, type Id, type RecipientStatus, type SendStatus } from '@postloom/core';
-import { sql, type Kysely, type Selectable } from 'kysely';
+import { sql, type ExpressionBuilder, type Kysely, type Selectable } from 'kysely';
 import type { Database, SendRecipientsTable, SendsTable } from './schema';
 
 /** Why a send is paused; shown to the person in plain words. */
@@ -18,12 +18,31 @@ export type PauseReason =
   | 'sandbox'
   | 'accountBlocked'
   | 'ownMailboxFull'
-  | 'refused';
+  | 'refused'
+  // A scheduled send found that its sender or its files changed, and waits to be looked at (ADR 0009).
+  | 'changed';
 
 /** Settings fixed when the send starts, so later changes don't affect it. */
 export interface SendSettings {
   delayMs: number;
   dailyLimit: number;
+  /**
+   * The person chose, for this send, that it carries on by itself the next
+   * day after reaching the daily limit. Never assumed: absent means no.
+   */
+  carryOn?: boolean | undefined;
+  /** The sender's address when the send was scheduled; a change holds the send. */
+  fromAddress?: string | undefined;
+  /** The time of day (in `scheduledZone`) the send was set to start: used to carry on. */
+  startLocalTime?: { hour: number; minute: number } | undefined;
+}
+
+/** A time to start by itself, and the time zone it was chosen in. */
+export interface SendSchedule {
+  /** The moment (ISO, UTC). */
+  scheduledFor: string;
+  /** IANA time zone name, e.g. `Asia/Kolkata`. */
+  zone: string;
 }
 
 export interface SendRecord {
@@ -38,6 +57,11 @@ export interface SendRecord {
   mapping: unknown;
   status: SendStatus;
   pauseReason: PauseReason | null;
+  /** When it starts by itself next (ISO, UTC), if scheduled. */
+  scheduledFor: string | null;
+  scheduledZone: string | null;
+  /** When that start was found to be too late; it waits for the person's answer. */
+  missedAt: string | null;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
@@ -96,6 +120,18 @@ const EMPTY_COUNTS: RecipientCounts = {
 /** SQLite limits bound variables per statement; insert people in batches. */
 const INSERT_BATCH = 200;
 
+/** One spelling for every stored moment, so they compare as text. */
+const isoInstant = (value: string): string => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    throw new AppError({
+      code: 'VALIDATION_FAILED',
+      messageKey: 'errors.scheduleTimeInvalid',
+    });
+  }
+  return date.toISOString();
+};
+
 const joinAddresses = (addresses: string[]) => addresses.join(', ');
 const splitAddresses = (text: string | null) => (text ? text.split(', ').filter(Boolean) : []);
 
@@ -112,6 +148,9 @@ function toSend(row: Selectable<SendsTable>): SendRecord {
     mapping: JSON.parse(row.column_mapping_json) as unknown,
     status: row.status as SendStatus,
     pauseReason: row.pause_reason as PauseReason | null,
+    scheduledFor: row.scheduled_for,
+    scheduledZone: row.scheduled_zone,
+    missedAt: row.missed_at,
     createdAt: row.created_at,
     startedAt: row.started_at,
     finishedAt: row.finished_at,
@@ -164,6 +203,13 @@ export function createSendRepository(db: Kysely<Database>, now: () => string, ne
       .executeTakeFirst()
       .then((result) => result.numUpdatedRows > 0n);
 
+  /** A send that may start by itself: not started yet, or paused at the daily limit. */
+  const waitingToStart = (eb: ExpressionBuilder<Database, 'sends'>) =>
+    eb.or([
+      eb('status', '=', 'ready'),
+      eb.and([eb('status', '=', 'paused'), eb('pause_reason', '=', 'dailyLimit')]),
+    ]);
+
   const sends = {
     async create(input: NewSend): Promise<SendRecord> {
       const id = newId();
@@ -183,6 +229,9 @@ export function createSendRepository(db: Kysely<Database>, now: () => string, ne
             column_mapping_json: JSON.stringify(input.mapping),
             status: 'ready',
             pause_reason: null,
+            scheduled_for: null,
+            scheduled_zone: null,
+            missed_at: null,
             created_at: at,
             started_at: null,
             finished_at: null,
@@ -331,6 +380,9 @@ export function createSendRepository(db: Kysely<Database>, now: () => string, ne
           pause_reason: status === 'paused' ? pauseReason : null,
           started_at: status === 'sending' ? eb.fn.coalesce('started_at', eb.val(at)) : undefined,
           finished_at: status === 'finished' ? at : null,
+          // Any change of state by a person or by sending ends what was scheduled.
+          scheduled_for: null,
+          missed_at: null,
         }))
         .where('id', '=', id)
         .executeTakeFirst();
@@ -405,6 +457,245 @@ export function createSendRepository(db: Kysely<Database>, now: () => string, ne
       if (before) query = query.where('created_at', '<', before);
       const result = await query.executeTakeFirst();
       return Number(result.numDeletedRows);
+    },
+
+    // ------------------------------------------------------ Scheduled sends (ADR 0009)
+
+    /**
+     * Sets a send that hasn't started to start by itself later, and records
+     * the choices made with it. False when the send has already started,
+     * was stopped, or is scheduled already (use `reschedule`).
+     */
+    async schedule(
+      id: Id,
+      schedule: SendSchedule,
+      settings: Pick<SendSettings, 'carryOn' | 'fromAddress' | 'startLocalTime'> = {},
+    ): Promise<boolean> {
+      const scheduledFor = isoInstant(schedule.scheduledFor);
+      return db.transaction().execute(async (trx) => {
+        const row = await trx
+          .selectFrom('sends')
+          .select(['status', 'scheduled_for', 'resolved_settings_json'])
+          .where('id', '=', id)
+          .executeTakeFirst();
+        if (!row) throw notFound(id);
+        if (row.status !== 'ready' || row.scheduled_for !== null) return false;
+        const merged = {
+          ...(JSON.parse(row.resolved_settings_json) as SendSettings),
+          ...settings,
+        };
+        await trx
+          .updateTable('sends')
+          .set({
+            scheduled_for: scheduledFor,
+            scheduled_zone: schedule.zone,
+            missed_at: null,
+            resolved_settings_json: JSON.stringify(merged),
+          })
+          .where('id', '=', id)
+          .execute();
+        return true;
+      });
+    },
+
+    /**
+     * Moves a scheduled send (or one carrying on tomorrow) to another time;
+     * also the answer "pick a new time" for a missed one. False when the send
+     * has nothing scheduled any more (it started, or was cancelled).
+     */
+    async reschedule(
+      id: Id,
+      schedule: SendSchedule,
+      startLocalTime?: SendSettings['startLocalTime'],
+    ): Promise<boolean> {
+      const scheduledFor = isoInstant(schedule.scheduledFor);
+      return db.transaction().execute(async (trx) => {
+        const row = await trx
+          .selectFrom('sends')
+          .select(['resolved_settings_json'])
+          .where('id', '=', id)
+          .where('scheduled_for', 'is not', null)
+          .where(waitingToStart)
+          .executeTakeFirst();
+        if (!row) return false;
+        const settings = JSON.parse(row.resolved_settings_json) as SendSettings;
+        await trx
+          .updateTable('sends')
+          .set({
+            scheduled_for: scheduledFor,
+            scheduled_zone: schedule.zone,
+            missed_at: null,
+            resolved_settings_json: JSON.stringify(
+              startLocalTime ? { ...settings, startLocalTime } : settings,
+            ),
+          })
+          .where('id', '=', id)
+          .execute();
+        return true;
+      });
+    },
+
+    /**
+     * A send paused at the daily limit carries on by itself at this time.
+     * Only for a send whose person chose that (`settings.carryOn`), and only
+     * while it is paused for that reason with nothing scheduled yet.
+     */
+    async carryOnAt(id: Id, schedule: SendSchedule): Promise<boolean> {
+      const result = await db
+        .updateTable('sends')
+        .set({
+          scheduled_for: isoInstant(schedule.scheduledFor),
+          scheduled_zone: schedule.zone,
+          missed_at: null,
+        })
+        .where('id', '=', id)
+        .where('status', '=', 'paused')
+        .where('pause_reason', '=', 'dailyLimit')
+        .where('scheduled_for', 'is', null)
+        .where(sql<boolean>`json_extract(resolved_settings_json, '$.carryOn') = 1`)
+        .executeTakeFirst();
+      return result.numUpdatedRows > 0n;
+    },
+
+    /** Changes whether this send carries on by itself after the daily limit ("Don't carry on"). */
+    async setCarryOn(id: Id, carryOn: boolean): Promise<void> {
+      await db.transaction().execute(async (trx) => {
+        const row = await trx
+          .selectFrom('sends')
+          .select(['resolved_settings_json'])
+          .where('id', '=', id)
+          .executeTakeFirst();
+        if (!row) throw notFound(id);
+        const settings = JSON.parse(row.resolved_settings_json) as SendSettings;
+        await trx
+          .updateTable('sends')
+          .set({ resolved_settings_json: JSON.stringify({ ...settings, carryOn }) })
+          .where('id', '=', id)
+          .execute();
+      });
+    },
+
+    /**
+     * Takes away what was scheduled. A send that never started becomes
+     * `stopped`; one paused at the daily limit stays paused, for the person
+     * to carry on by hand. False when nothing was scheduled.
+     */
+    async cancel(id: Id): Promise<boolean> {
+      const result = await db
+        .updateTable('sends')
+        .set((eb) => ({
+          status: eb
+            .case()
+            .when('status', '=', 'ready')
+            .then('stopped')
+            .else(eb.ref('status'))
+            .end(),
+          scheduled_for: null,
+          missed_at: null,
+        }))
+        .where('id', '=', id)
+        .where('scheduled_for', 'is not', null)
+        .where(waitingToStart)
+        .executeTakeFirst();
+      return result.numUpdatedRows > 0n;
+    },
+
+    /**
+     * Claims a scheduled start: one committed change that marks the send
+     * `sending` and takes its time away, only while it is still scheduled,
+     * due and not missed. True for exactly one caller; whoever gets false
+     * must not start it.
+     */
+    async claimDue(id: Id, at: string): Promise<boolean> {
+      const moment = isoInstant(at);
+      const result = await db
+        .updateTable('sends')
+        .set((eb) => ({
+          status: 'sending',
+          pause_reason: null,
+          scheduled_for: null,
+          started_at: eb.fn.coalesce('started_at', eb.val(moment)),
+          finished_at: null,
+        }))
+        .where('id', '=', id)
+        .where('scheduled_for', 'is not', null)
+        .where('scheduled_for', '<=', moment)
+        .where('missed_at', 'is', null)
+        .where(waitingToStart)
+        .executeTakeFirst();
+      return result.numUpdatedRows > 0n;
+    },
+
+    /** Records that a scheduled start was noticed too late. True the first time only. */
+    async markMissed(id: Id, at: string): Promise<boolean> {
+      const result = await db
+        .updateTable('sends')
+        .set({ missed_at: isoInstant(at) })
+        .where('id', '=', id)
+        .where('scheduled_for', 'is not', null)
+        .where('missed_at', 'is', null)
+        .where(waitingToStart)
+        .executeTakeFirst();
+      return result.numUpdatedRows > 0n;
+    },
+
+    /**
+     * After a backup was restored: every schedule in it is treated as missed
+     * (it may have gone out since the backup was made), so each one asks.
+     * Returns the sends affected.
+     */
+    async markAllMissed(at: string): Promise<Id[]> {
+      const moment = isoInstant(at);
+      return db.transaction().execute(async (trx) => {
+        const rows = await trx
+          .selectFrom('sends')
+          .select('id')
+          .where('scheduled_for', 'is not', null)
+          .where('missed_at', 'is', null)
+          .where(waitingToStart)
+          .orderBy('scheduled_for')
+          .orderBy('id')
+          .execute();
+        if (rows.length === 0) return [];
+        await trx
+          .updateTable('sends')
+          .set({ missed_at: moment })
+          .where(
+            'id',
+            'in',
+            rows.map((row) => row.id),
+          )
+          .execute();
+        return rows.map((row) => row.id);
+      });
+    },
+
+    /** Scheduled sends whose time has come and that aren't waiting for an answer, earliest first. */
+    async dueSends(at: string): Promise<SendRecord[]> {
+      const rows = await db
+        .selectFrom('sends')
+        .selectAll()
+        .where('scheduled_for', 'is not', null)
+        .where('scheduled_for', '<=', isoInstant(at))
+        .where('missed_at', 'is', null)
+        .where(waitingToStart)
+        .orderBy('scheduled_for')
+        .orderBy('id')
+        .execute();
+      return rows.map(toSend);
+    },
+
+    /** Every send with a time set (missed ones included), earliest first. */
+    async scheduled(): Promise<SendRecord[]> {
+      const rows = await db
+        .selectFrom('sends')
+        .selectAll()
+        .where('scheduled_for', 'is not', null)
+        .where(waitingToStart)
+        .orderBy('scheduled_for')
+        .orderBy('id')
+        .execute();
+      return rows.map(toSend);
     },
 
     /** "Retry failed": failed people go back in the queue. */

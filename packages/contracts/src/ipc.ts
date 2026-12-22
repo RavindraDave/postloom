@@ -390,6 +390,8 @@ export const pauseReasonSchema = z.enum([
   'accountBlocked',
   'ownMailboxFull',
   'refused',
+  // A scheduled send found its sender or its files changed, and waits to be looked at.
+  'changed',
 ]);
 
 const countSchema = z.number().int().min(0);

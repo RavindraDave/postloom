@@ -14,6 +14,7 @@ Postloom is built for people with limited technical knowledge. These terms are u
 | **Test email** | A single copy sent to yourself to check how it looks. | Dry run, test send |
 | **Do not email list** | Addresses Postloom will never send to. [`SuppressionList`] | Suppression list, blocklist |
 | **"Stop these emails" line** | An optional last line in a template telling people how to ask not to be emailed. They ask by replying; the person sending then adds them to the Do not email list. [`unsubscribe`] | Unsubscribe link, opt-out link, one-click unsubscribe (Postloom has none) |
+| **Scheduled send** | A send set to start by itself later, at a time you pick. It only starts if the computer is on and awake and Postloom is running. A scheduled send that didn't start on time is **missed** and asks what to do; one waiting for you to look at something is **on hold**. A send that reached the daily limit can **carry on** the next day, if you chose that for it. [`scheduled_for`] | Job, queue, cron, background task, timer |
 | **Wait between emails** | Pause between two emails to avoid limits. | Delay (ms), throttle |
 | **Daily limit** | Maximum emails an Email Account may send per day. | Daily cap, quota |
 | **App password** | A special password some providers (e.g. Gmail) require for apps like Postloom. | - |

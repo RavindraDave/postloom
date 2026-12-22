@@ -126,8 +126,11 @@ void app.whenReady().then(async () => {
   serveAppProtocol(join(import.meta.dirname, '../renderer'), () => readAsset);
 
   const location = databaseLocation(app.getPath('userData'));
-  restorePendingBackup(location, pendingRestoreFile());
-  database = await openAppDatabase(location, askAboutDamagedDatabase);
+  // A restored backup may hold schedules that have gone out since it was made.
+  let restoredBackup = restorePendingBackup(location, pendingRestoreFile()) !== null;
+  database = await openAppDatabase(location, askAboutDamagedDatabase, () => {
+    restoredBackup = true;
+  });
   if (!database) {
     app.quit();
     return;
@@ -214,12 +217,16 @@ void app.whenReady().then(async () => {
     notify: (title, body) => {
       if (Notification.isSupported()) new Notification({ title, body }).show();
     },
+    clock: { online: () => net.isOnline() },
   });
   sendService = services.sends;
   // History older than the person's setting is removed at start-up.
   const preferences = await services.handlers['settings:get'](undefined);
   await applyHistoryRetention(repos, preferences.historyDays);
   watchSleep(services.sends);
+  // Scheduled sends (ADR 0009): after a restore they all ask first; then look for what is due.
+  if (restoredBackup) await services.sends.schedules.afterRestore();
+  void services.sends.scheduler.start();
 
   registerIpcHandlers(ipcMain, services.handlers, {
     isTrustedUrl: (url) => isAppUrl(url, devServerUrl),
@@ -403,6 +410,10 @@ function watchSleep(sends: SendService) {
   });
   powerMonitor.on('resume', () => {
     void sends.wake();
+  });
+  // The computer may have been left on with the screen locked over a send's time.
+  powerMonitor.on('unlock-screen', () => {
+    void sends.scheduler.check();
   });
 }
 

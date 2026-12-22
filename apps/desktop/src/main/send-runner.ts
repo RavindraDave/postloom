@@ -56,6 +56,8 @@ export function createInProcessRunner(
     repos: Repositories;
     openMailer: (config: SmtpAccountConfig, renew?: RenewAccessToken) => Mailer;
     renewAccessToken?: RenewForAccount | undefined;
+    /** Today in UTC (YYYY-MM-DD), for the daily count; the real date unless a test sets it. */
+    today?: (() => string) | undefined;
   },
   events: RunnerEvents,
 ): SendRunner {
@@ -76,6 +78,7 @@ export function createInProcessRunner(
         onProgress: (progress) => {
           events.onProgress(job.sendId, progress);
         },
+        ...(deps.today && { today: deps.today }),
       })
         .catch((): RunnerResult => ({ status: 'crashed' }))
         .then((result: RunnerResult) => {
