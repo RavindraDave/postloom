@@ -955,7 +955,7 @@
       "laterTitle": "When should it start?",
       "laterNeeds": "Your computer must be on and awake, and Postloom running, at that time. If it isn't, nothing is sent and Postloom asks you what to do when you next open it.",
       "schedule": "Schedule this send",
-      "notLater": "Back",
+      "notLater": "Don't schedule",
       "overToday": "This account can send {{remaining}} more today, so {{remaining}} of the {{count}} go out today and the send then pauses at the daily limit.",
       "overTodayNone": "This account has reached its daily limit for today, so nothing goes out until tomorrow.",
       "overFirstDay": "This account can send {{perDay}} a day, so the {{count}} emails take about {{days}} days.",

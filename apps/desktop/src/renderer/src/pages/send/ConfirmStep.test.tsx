@@ -188,7 +188,7 @@ describe('ConfirmStep', () => {
     expect(screen.getByRole('button', { name: 'Schedule this send' })).toBeEnabled();
 
     // Back to sending now: nothing was scheduled.
-    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(screen.getByRole('button', { name: "Don't schedule" }));
     expect(screen.getByRole('button', { name: 'Send now' })).toBeVisible();
     expect(api.sends.schedule).not.toHaveBeenCalled();
   });
