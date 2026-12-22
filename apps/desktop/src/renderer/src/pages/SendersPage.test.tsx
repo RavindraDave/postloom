@@ -154,12 +154,12 @@ describe('SendersPage', () => {
     expect(screen.queryByText(/allows about/)).not.toBeInTheDocument();
   });
 
-  it('asks for a new key, and replaces the sign-in name too where the key is both', async () => {
+  it('asks for a new key, and sends it only as the key', async () => {
     const broken = {
       ...sampleAccount,
       name: 'Postmark',
       provider: 'postmark' as const,
-      username: 'old-token',
+      username: 'key',
       address: 'hello@brightlane.example',
       lastTestOk: false,
     };
@@ -167,17 +167,12 @@ describe('SendersPage', () => {
     renderWithProviders(<SendersPage />);
 
     const card = await screen.findByRole('region', { name: 'Postmark' });
-    // The card shows the address, never the token used to sign in.
+    // The card shows the address.
     expect(within(card).getByText(/hello@brightlane\.example/)).toBeInTheDocument();
-    expect(within(card).queryByText(/old-token/)).not.toBeInTheDocument();
     await userEvent.type(within(card).getByLabelText(/New key from Postmark/), 'new-token');
     await userEvent.click(within(card).getByRole('button', { name: 'Check and save' }));
     await waitFor(() => {
-      expect(api.accounts.update).toHaveBeenCalledWith({
-        id: 'a1',
-        password: 'new-token',
-        username: 'new-token',
-      });
+      expect(api.accounts.update).toHaveBeenCalledWith({ id: 'a1', password: 'new-token' });
     });
   });
 });

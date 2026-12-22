@@ -2,6 +2,8 @@ import {
   AppError,
   PROVIDER_PRESETS,
   resolveDailyLimitWithSource,
+  serverSignInName,
+  storedSignInName,
   type EmailAccount,
   type SenderProfile,
 } from '@postloom/core';
@@ -124,12 +126,14 @@ export async function loadSmtpConfig(
   if (!cipher) {
     throw new AppError({ code: 'EMAIL_AUTH_FAILED', messageKey: 'errors.passwordMissing' });
   }
+  const password = vault.decrypt(cipher);
   return {
     host: account.host,
     port: account.port,
     security: account.security,
-    username: account.username,
-    password: vault.decrypt(cipher),
+    // Where the key is also the sign-in name it is taken from the keychain, never from the saved name.
+    username: serverSignInName(account.provider, account.username, password),
+    password,
     extraCa,
   };
 }
@@ -245,10 +249,20 @@ export function createAccountHandlers({
     // Saving checks the sign-in first, here in the main process: a password
     // that doesn't work is never stored.
     'accounts:create': async ({ password, dailyLimit, delayMs, ...input }) => {
-      const { host, port, security, username } = input;
-      await smtp.verify({ host, port, security, username, password, extraCa });
+      const { host, port, security, provider } = input;
+      // Decided here, not by the form: a key that is also the sign-in name is never saved as one.
+      const username = storedSignInName(provider, input.username);
+      await smtp.verify({
+        host,
+        port,
+        security,
+        username: serverSignInName(provider, username, password),
+        password,
+        extraCa,
+      });
       const account = await repos.accounts.create({
         ...input,
+        username,
         dailyLimit: dailyLimit ?? null,
         delayMs: delayMs ?? null,
       });
@@ -259,17 +273,23 @@ export function createAccountHandlers({
 
     'accounts:update': async ({ id, password, ...rest }) => {
       const changes = definedOnly(rest);
+      const current = await repos.accounts.get(id);
+      const next = { ...current, ...changes };
+      // As when connecting: whatever was sent, the saved sign-in name is never the key itself.
+      next.username = storedSignInName(next.provider, next.username);
+      if (changes.username !== undefined || next.username !== current.username) {
+        changes.username = next.username;
+      }
       const connectionChanged =
         password !== undefined || CONNECTION_FIELDS.some((field) => changes[field] !== undefined);
       if (connectionChanged) {
-        const current = await repos.accounts.get(id);
-        const next = { ...current, ...changes };
+        const secret = password ?? (await savedConfig(current)).password;
         await smtp.verify({
           host: next.host,
           port: next.port,
           security: next.security,
-          username: next.username,
-          password: password ?? (await savedConfig(current)).password,
+          username: serverSignInName(next.provider, next.username, secret),
+          password: secret,
           extraCa,
         });
       }

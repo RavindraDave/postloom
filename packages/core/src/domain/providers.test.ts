@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { guessProvider, PROVIDER_IDS, PROVIDER_PRESETS, regionHost } from './providers';
+import {
+  guessProvider,
+  KEY_SIGN_IN_NAME,
+  PROVIDER_IDS,
+  PROVIDER_PRESETS,
+  regionHost,
+  serverSignInName,
+  storedSignInName,
+} from './providers';
 
 const HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 
@@ -129,5 +137,26 @@ describe('regionHost', () => {
 
   it('is only for presets with a server per region', () => {
     expect(regionHost(PROVIDER_PRESETS.gmail, 'eu-west-1')).toBeNull();
+  });
+});
+
+describe('a key that is also the sign-in name', () => {
+  it('is never kept as the sign-in name, whatever was sent', () => {
+    expect(storedSignInName('postmark', 'the-server-token')).toBe(KEY_SIGN_IN_NAME);
+    expect(storedSignInName('postmark', '')).toBe(KEY_SIGN_IN_NAME);
+    expect(KEY_SIGN_IN_NAME.length).toBeGreaterThan(0);
+  });
+
+  it('signs in with the key itself', () => {
+    expect(serverSignInName('postmark', KEY_SIGN_IN_NAME, 'the-server-token')).toBe(
+      'the-server-token',
+    );
+  });
+
+  it('leaves every other provider’s sign-in name alone', () => {
+    for (const id of PROVIDER_IDS.filter((id) => PROVIDER_PRESETS[id].signInName !== 'secret')) {
+      expect(storedSignInName(id, 'apikey')).toBe('apikey');
+      expect(serverSignInName(id, 'apikey', 'a-key')).toBe('apikey');
+    }
   });
 });

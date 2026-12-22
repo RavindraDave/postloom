@@ -16,6 +16,7 @@ import type { EmailAccountInfo } from '@postloom/contracts';
 import {
   guessProvider,
   isPlausibleEmail,
+  KEY_SIGN_IN_NAME,
   PROVIDER_PRESETS,
   regionHost,
   type ProviderId,
@@ -107,7 +108,8 @@ export function ConnectAccountForm({
     typeof preset.signInName === 'object'
       ? preset.signInName.fixed
       : preset.signInName === 'secret'
-        ? password
+        ? // The key signs in by itself; it is only ever sent and kept as the key.
+          KEY_SIGN_IN_NAME
         : username.trim() || (asksSignInName ? '' : address.trim());
   // "My Gmail"; for other providers the address says more than "Something else".
   const defaultName =

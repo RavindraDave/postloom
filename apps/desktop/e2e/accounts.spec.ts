@@ -178,3 +178,82 @@ test('a sending service connects with a sign-in name that is not an address', as
     await service.close();
   }
 });
+
+test('a Postmark token signs in as name and password, and is stored only as the secret', async ({
+  userDataDir,
+}) => {
+  // Postmark's Server API Token is both sign-in name and password.
+  const TOKEN = 'pm-7f3c9a1e-4b2d-server-token';
+  const FROM = 'hello@brightlane.example';
+  const postmark = await startTestMailServer({ username: TOKEN, password: TOKEN });
+  try {
+    const caFile = join(userDataDir, 'test-ca.pem');
+    writeFileSync(caFile, postmark.caPem);
+    const app = await launchApp(userDataDir, { POSTLOOM_TEST_EXTRA_CA_FILE: caFile });
+    // Everything the app writes to its log.
+    let logged = '';
+    app.process().stdout?.on('data', (chunk: Buffer) => (logged += chunk.toString()));
+    app.process().stderr?.on('data', (chunk: Buffer) => (logged += chunk.toString()));
+    const page = await firstPage(app);
+
+    await page.getByRole('button', { name: 'Connect your email' }).click();
+    await page.getByRole('button', { name: "Let's start" }).click();
+    await page.getByRole('button', { name: 'More providers and sending services' }).click();
+    await page.getByRole('radio', { name: /Postmark/ }).check();
+    await page.getByRole('button', { name: 'Continue with Postmark' }).click();
+
+    // The token is asked for once.
+    await expect(page.getByLabel(/Sign-in name/)).toHaveCount(0);
+    await page.getByLabel('The address your emails come from').fill(FROM);
+    await page.getByRole('button', { name: 'Show server details' }).click();
+    await page.getByLabel('Outgoing mail server (SMTP)').fill('localhost');
+    await page.getByLabel('Port').fill(String(postmark.port));
+
+    // A refusal is logged by the app; the log must not carry the token.
+    await page.getByLabel('Key from Postmark').fill(`${TOKEN}-mistyped`);
+    await page.getByRole('button', { name: 'Check and save' }).click();
+    await expect(page.getByRole('alert')).toContainText("Postmark didn't accept the key");
+
+    await page.getByLabel('Key from Postmark').fill(TOKEN);
+    await page.getByRole('button', { name: 'Check and save' }).click();
+    await page.getByLabel('Name people see').fill('Brightlane');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('button', { name: 'Send the test email' }).click();
+    await expect(page.getByText('Sent! Check your inbox')).toBeVisible();
+    // The local server only accepts the token as both name and password.
+    expect(postmark.received).toHaveLength(1);
+    expect(postmark.received[0]?.from).toBe(FROM);
+
+    // Nothing the screen can ask for holds the token.
+    const visible = await page.evaluate(async () =>
+      JSON.stringify([
+        await window.postloom.accounts.list(),
+        await window.postloom.senders.list(),
+        await window.postloom.data.backupNow(),
+        await window.postloom.data.backups(),
+      ]),
+    );
+    expect(visible).toContain(FROM);
+    expect(visible).not.toContain(TOKEN);
+    expect(await page.content()).not.toContain(TOKEN);
+
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('button', { name: 'Go to Home' }).click();
+    await app.close();
+
+    // Nor does any file the app keeps: database, journal, backups, settings.
+    const files = readdirSync(userDataDir, { recursive: true, withFileTypes: true }).filter(
+      (entry) => entry.isFile(),
+    );
+    const names = files.map((entry) => entry.name);
+    expect(names.some((name) => name.startsWith('postloom.sqlite'))).toBe(true);
+    expect(names.filter((name) => /^postloom-.*\.sqlite$/.test(name)).length).toBeGreaterThan(0);
+    for (const entry of files) {
+      const content = readFileSync(join(entry.parentPath, entry.name));
+      expect(content.includes(TOKEN), `${entry.name} holds the token`).toBe(false);
+    }
+    expect(logged).not.toContain(TOKEN);
+  } finally {
+    await postmark.close();
+  }
+});

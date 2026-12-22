@@ -82,7 +82,7 @@ describe('ConnectAccount', () => {
     });
   });
 
-  it('uses one token as both sign-in name and key where the service works that way', async () => {
+  it('asks once for a token that is both sign-in name and key, and sends it only as the key', async () => {
     const api = mockApi();
     renderWithProviders(<ConnectAccount provider="postmark" onConnected={vi.fn()} />);
 
@@ -99,11 +99,14 @@ describe('ConnectAccount', () => {
           host: 'smtp.postmarkapp.com',
           port: 587,
           security: 'starttls',
-          username: 'server-token',
+          username: 'key',
           password: 'server-token',
         }),
       );
     });
+    // The token is the secret: it never travels or is kept as a sign-in name.
+    const sent = vi.mocked(api.accounts.create).mock.calls[0]?.[0];
+    expect(JSON.stringify({ ...sent, password: undefined })).not.toContain('server-token');
   });
 
   it('builds the server from a region code, and takes nothing else for one', async () => {

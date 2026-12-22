@@ -39,7 +39,8 @@ export interface ProviderPreset {
   /**
    * What signs in to the server: the email address, a name the service gives
    * (asked for in the form), the secret itself (one token is both name and
-   * password), or a fixed word such as "apikey".
+   * password), or a fixed word such as "apikey". With 'secret' the token is
+   * never kept as the sign-in name: see `storedSignInName`.
    */
   signInName: 'address' | 'separate' | 'secret' | { fixed: string };
   /**
@@ -243,7 +244,8 @@ export const PROVIDER_PRESETS: Readonly<Record<ProviderId, ProviderPreset>> = {
     port: 587,
     security: 'starttls',
     dailyLimit: null,
-    // One server token is both the sign-in name and the password.
+    // One server token is both the sign-in name and the password. It is kept
+    // only as the encrypted secret (see `storedSignInName`).
     signInName: 'secret',
     secret: 'key',
     helpKey: 'help.providers.services',
@@ -312,4 +314,25 @@ export function regionHost(preset: ProviderPreset, region: string): string | nul
   const code = region.trim();
   if (!preset.regionHostPattern || code.length > 32 || !REGION_CODE.test(code)) return null;
   return preset.regionHostPattern.replace('{region}', code);
+}
+
+/**
+ * Kept as the sign-in name of accounts whose service signs in with the key
+ * itself. It says nothing: the real name is the key, which is only ever
+ * stored encrypted.
+ */
+export const KEY_SIGN_IN_NAME = 'key';
+
+/**
+ * The sign-in name to keep for an account. Sign-in names are stored as plain
+ * text, shown in the app and included in backups, so where the service signs
+ * in with the key itself a fixed word is kept instead, whatever was sent.
+ */
+export function storedSignInName(provider: ProviderId, username: string): string {
+  return PROVIDER_PRESETS[provider].signInName === 'secret' ? KEY_SIGN_IN_NAME : username;
+}
+
+/** The name to sign in to the server with: the stored one, or the key itself where the service works that way. */
+export function serverSignInName(provider: ProviderId, username: string, secret: string): string {
+  return PROVIDER_PRESETS[provider].signInName === 'secret' ? secret : username;
 }

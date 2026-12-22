@@ -26,14 +26,7 @@ export function FixPasswordForm({ account, onFixed }: FixPasswordFormProps) {
     if (!password || busy) return;
     try {
       // Signs in with the new password first; it's only saved if that works.
-      onFixed(
-        await updateAccount.mutateAsync({
-          id: account.id,
-          password,
-          // Where one key is both sign-in name and password, both change together.
-          ...(preset.signInName === 'secret' && { username: password }),
-        }),
-      );
+      onFixed(await updateAccount.mutateAsync({ id: account.id, password }));
     } catch {
       // Shown below from the mutation state.
     }
