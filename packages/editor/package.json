@@ -14,7 +14,7 @@
     "@tiptap/extension-text-align": "3.31.3",
     "@tiptap/pm": "3.31.3",
     "@tiptap/starter-kit": "3.31.3",
-    "zod": "4.6.5"
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@postloom/email": "workspace:*",
