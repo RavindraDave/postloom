@@ -344,6 +344,15 @@ export const pauseReasonSchema = z.enum([
   'connection',
   'interrupted',
   'sleep',
+  // The email provider refused in a way that would stop every email.
+  'providerLimit',
+  'smtpOff',
+  'signInBlocked',
+  'senderRefused',
+  'sandbox',
+  'accountBlocked',
+  'ownMailboxFull',
+  'refused',
 ]);
 
 const countSchema = z.number().int().min(0);

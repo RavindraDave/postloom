@@ -1,4 +1,4 @@
-import { AppError } from '@postloom/core';
+import { AppError, type EmailRefusal } from '@postloom/core';
 import {
   assertNoHeaderInjection,
   createSmtpTransport,
@@ -9,6 +9,7 @@ import {
   type SmtpAccountConfig,
 } from './smtp';
 import { sendWithGmailApi } from './gmail-api';
+import { recogniseRefusal } from './refusals';
 
 /**
  * What a failed send means for the person being emailed (PLAN.md §9):
@@ -16,24 +17,60 @@ import { sendWithGmailApi } from './gmail-api';
  * - `offline`: couldn't connect at all; nothing was sent; safe to try again.
  * - `auth`: the password stopped working; nothing was sent.
  * - `rejected`: the server refused this email for good (5xx, e.g. no such mailbox).
+ * - `blocked`: the server refused, and would refuse everyone else the same way
+ *   (its own daily limit is used up, the From address isn't allowed, ...).
+ *   Nothing was sent; the send should wait until it's put right.
  * - `invalid`: the email itself can't be sent (e.g. a line break in a header).
  * - `uncertain`: the connection failed part-way; the server may have taken it.
  *   Never retried automatically, so nobody gets the same email twice.
  */
-export type FailureKind = 'retry' | 'offline' | 'auth' | 'rejected' | 'invalid' | 'uncertain';
+export type FailureKind =
+  'retry' | 'offline' | 'auth' | 'rejected' | 'blocked' | 'invalid' | 'uncertain';
 
 export class SendFailure extends Error {
   readonly kind: FailureKind;
   /** A short, non-secret reason for reports (e.g. `550`, `ECONNREFUSED`). */
   readonly reason: string;
+  /** The known refusal behind it (see refusals.ts), for a plain-words explanation. */
+  readonly refusal: EmailRefusal | undefined;
 
-  constructor(kind: FailureKind, reason: string, options?: { cause?: unknown }) {
-    super(`${kind}: ${reason}`, options);
+  constructor(
+    kind: FailureKind,
+    reason: string,
+    options?: { cause?: unknown; refusal?: EmailRefusal | undefined },
+  ) {
+    super(
+      `${kind}: ${reason}`,
+      options?.cause === undefined ? undefined : { cause: options.cause },
+    );
     this.name = 'SendFailure';
     this.kind = kind;
     this.reason = reason;
+    this.refusal = options?.refusal;
   }
 }
+
+/**
+ * What each known refusal means for a send. Every one of them is the server
+ * saying no, so nothing was sent:
+ * - sign-in and whole-account refusals stop the send until they're put right;
+ * - "too fast" is worth another try after a wait;
+ * - the rest are about one person, who is marked as failed and never retried.
+ */
+const REFUSAL_KINDS: Record<EmailRefusal, FailureKind> = {
+  smtpOff: 'blocked',
+  signInBlocked: 'blocked',
+  appPassword: 'auth',
+  providerLimit: 'blocked',
+  providerRate: 'retry',
+  senderRefused: 'blocked',
+  sandbox: 'blocked',
+  accountBlocked: 'blocked',
+  ownMailboxFull: 'blocked',
+  policy: 'rejected',
+  mailboxFull: 'rejected',
+  noSuchPerson: 'rejected',
+};
 
 const BEFORE_SENDING = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EDNS', 'ETLS', 'EAI_AGAIN']);
 const AUTH_CODES = new Set(['EAUTH', 'ENOAUTH', 'EOAUTH2']);
@@ -53,6 +90,13 @@ export function classifyFailure(error: unknown): SendFailure {
   const responseCode =
     typeof field('responseCode') === 'number' ? (field('responseCode') as number) : 0;
 
+  const refusal = recogniseRefusal(error);
+  if (refusal) {
+    return new SendFailure(REFUSAL_KINDS[refusal], String(responseCode || code || refusal), {
+      cause: error,
+      refusal,
+    });
+  }
   if (
     AUTH_CODES.has(code) ||
     responseCode === 535 ||

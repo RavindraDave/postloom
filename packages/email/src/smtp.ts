@@ -1,6 +1,7 @@
-import { AppError } from '@postloom/core';
+import { AppError, type EmailRefusal } from '@postloom/core';
 import nodemailer from 'nodemailer';
 import { sendWithGmailApi } from './gmail-api';
+import { recogniseRefusal } from './refusals';
 
 export interface SmtpAccountConfig {
   host: string;
@@ -223,6 +224,9 @@ const CONNECTION_CODES = new Set([
   'EPROTOCOL',
 ]);
 
+/** Refusals that are about signing in (the others are about sending). */
+const SIGN_IN_REFUSALS = new Set<EmailRefusal>(['smtpOff', 'signInBlocked', 'appPassword']);
+
 /** Maps Nodemailer/Node errors to user-facing error codes, without leaking server responses. */
 export function toEmailError(error: unknown): AppError {
   const code =
@@ -232,6 +236,19 @@ export function toEmailError(error: unknown): AppError {
       ? Number(error.responseCode)
       : undefined;
 
+  // A refusal Postloom knows gets its own plain-words message (the name only:
+  // what the server said can contain addresses, so it stays out of the error).
+  const refusal = recogniseRefusal(error);
+  if (refusal) {
+    return new AppError(
+      {
+        code: SIGN_IN_REFUSALS.has(refusal) ? 'EMAIL_AUTH_FAILED' : 'EMAIL_REFUSED',
+        messageKey: `errors.refusal.${refusal}`,
+        details: { refusal, ...(responseCode ? { responseCode } : {}) },
+      },
+      { cause: error },
+    );
+  }
   if (AUTH_CODES.has(code) || responseCode === 535 || responseCode === 534) {
     return new AppError(
       { code: 'EMAIL_AUTH_FAILED', messageKey: 'errors.emailAuthFailed' },
