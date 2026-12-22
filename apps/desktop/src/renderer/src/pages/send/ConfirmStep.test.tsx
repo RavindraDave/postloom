@@ -100,7 +100,10 @@ describe('ConfirmStep', () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
     renderConfirm();
 
+    // Opening at sign-in is only a matter for a send that starts by itself.
+    expect(screen.queryByRole('switch', { name: /when I sign in/ })).toBeNull();
     await user.click(await screen.findByRole('button', { name: 'Send later' }));
+    expect(await screen.findByRole('switch', { name: /when I sign in/ })).not.toBeChecked();
     // Tomorrow at 9:00 is offered, in the computer's own zone, and nothing is scheduled yet.
     expect(await screen.findByLabelText(/^Date/)).toHaveValue('2026-09-26');
     expect(screen.getByLabelText(/^Time/)).toHaveValue('09:00');

@@ -2,6 +2,7 @@ import { NumberInput, Stack, Switch, Text, Title } from '@mantine/core';
 import type { Preferences } from '@postloom/contracts';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { SignInStartSetting } from '../components/SignInStart';
 
 type SendingPreferences = Pick<Preferences, 'confirmBeforeSend' | 'delayMs' | 'dailyLimit'>;
 
@@ -84,6 +85,7 @@ export function SendingDefaults({
         label={t('settings.confirmBeforeSend')}
         description={t('settings.confirmBeforeSendHint')}
       />
+      <SignInStartSetting />
     </Stack>
   );
 }

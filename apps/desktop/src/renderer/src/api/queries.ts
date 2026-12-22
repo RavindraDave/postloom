@@ -42,6 +42,7 @@ export const queryKeys = {
   signInProviders: ['signInProviders'] as const,
   accounts: ['accounts'] as const,
   senders: ['senders'] as const,
+  signInStart: ['signInStart'] as const,
 };
 
 export function usePreferences() {
@@ -83,6 +84,30 @@ export function useCheckForUpdate() {
 /** Opens the newer version's download page in the browser. */
 export function useOpenDownloadPage() {
   return useMutation({ mutationFn: () => unwrap(window.postloom.app.openDownloadPage()) });
+}
+
+/** Whether Postloom opens at sign-in, as the computer has it now (it can be changed outside Postloom). */
+export function useSignInStart() {
+  return useQuery({
+    queryKey: queryKeys.signInStart,
+    queryFn: () => unwrap(window.postloom.app.signInStart()),
+    // Asked again whenever the person comes back from the system's own settings.
+    refetchOnWindowFocus: true,
+    staleTime: 0,
+  });
+}
+
+export function useSetSignInStart() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (on: boolean) => unwrap(window.postloom.app.setSignInStart({ on })),
+    // The answer is what the computer says afterwards, which may differ from what was asked.
+    onSuccess: (state) => client.setQueryData(queryKeys.signInStart, state),
+  });
+}
+
+export function useOpenStartupSettings() {
+  return useMutation({ mutationFn: () => unwrap(window.postloom.app.openStartupSettings()) });
 }
 
 export function useUpdatePreferences() {

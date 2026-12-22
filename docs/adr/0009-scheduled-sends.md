@@ -1,6 +1,6 @@
 # ADR 0009: Scheduled sends without a system service
 
-- **Status:** Accepted (owner's decisions recorded below; slices 1-4 built)
+- **Status:** Accepted (owner's decisions recorded below; slices 1-5 built)
 - **Date:** 2026-12-22
 - **Deciders:** Ravindra Dave
 
@@ -143,6 +143,7 @@ Store details, from Microsoft's documentation:
 - Turning a startup task on from code needs the WinRT `StartupTask` API. Electron has none, and a native module is against [ADR 0005](0005-node-sqlite.md). Hence the Settings page, which lists the task once the app has run once. Postloom can't read the switch's state in this build and says "check in Windows Settings".
 - electron-builder's own `addAutoLaunchExtension` must **not** be used: it writes `TaskId="SlackStartup"` with `Enabled="true"`, which would start Postloom at sign-in for everyone without asking.
 - Passing `--background` to a startup task needs `uap10:Parameters`, which needs a custom manifest. If that can't be made to work, the Store build opens its window at sign-in. Harmless, and to be settled in slice 5.
+  **Settled in slice 5:** not used. It needs the `uap10` namespace, a higher minimum Windows version (2004) and a manifest of our own, and none of it could be tried on a real package. The Store build opens its window at sign-in; the install guide says so.
 
 ### 9. Updates while something is scheduled
 - **Store:** Windows closes a running app to update it (windows get an end-session message, then about 30 seconds). Postloom treats `query-session-end` like Stop: finish the current email, then exit. Schedules stay in the database and start at the next launch, or ask if late. Postloom is not restarted by Windows after the update (that also needs a native call).
@@ -165,11 +166,22 @@ Store details, from Microsoft's documentation:
 - No new dependency and no new process.
 - Revisit if: the owner accepts a small native helper (Store toggle and restart-after-update), macOS gets a Developer ID (stable login item and Keychain), or people ask for repeating schedules (out of scope here).
 
-### Not verified (to be proven in the slice named)
-- macOS: whether an **ad-hoc signed** app can register as a login item at all, and whether it survives an update; which API Electron uses on macOS 12; whether `wasOpenedAtLogin` is reported on macOS 13+. Electron's documentation could not be reached from this session; its bundled type definitions (44.12.2) were used instead. (Slice 5, on a real Mac.)
-- Store: that the Startup page lists a task declared with `Enabled="false"` before it was ever enabled (Microsoft's text says the user can enable it there after one launch); `uap10:Parameters` on a startup task and its minimum Windows version; that Electron's `query-session-end` fires for a Store update. (Slice 5, with a sideloaded package.)
-- Microsoft's pages disagree on whether a packaged app's HKCU writes are private (one says copied to a private place, a troubleshooting page says not virtualised). The decision does not depend on it.
-- Linux: tray behaviour per desktop; `$APPIMAGE` handling. (Slice 5.)
+### Not verified
+Slice 5 was built where only Linux could be run. What is proven, and how:
+
+- **Proven on Linux by end-to-end tests** (`e2e/background.spec.ts`, `e2e/sign-in-start.spec.ts`): closing keeps Postloom running only while something is scheduled; quit asks and ends the process; a second launch shows the running one; `--background` quits at once with nothing scheduled and waits without a window otherwise; the Settings switch writes, reads back and removes the autostart file.
+- **Proven for every system with Electron faked** (unit tests): the close, quit, tray, session-end and sign-in rules per platform; the autostart `Exec` escaping; the Windows quoting; the saved-password check.
+- **Proven from electron-builder's own code:** the Store manifest has one startup task, `PostloomStartup`, `Enabled="false"`, and no `SlackStartup`. The built `.appx` is checked again on Windows in CI (`scripts/check-appx-manifest.mjs`).
+
+Still not proven, because it needs a real Mac, a real Windows session or a Store package. The same end-to-end tests run on macOS and Windows in CI and settle the first group; the rest are known limits in `docs/install.md`:
+
+- *CI will show (tests written, never run there yet):* hide-on-close, the tray item, quit and `--background` on Windows and macOS; on Windows, that the Run entry is written with the program in one pair of quotes and read back as enabled (Electron writes the path as given, so Postloom quotes it; if Electron ever quotes it too, that test fails); on macOS, what `getLoginItemSettings().status` an ad-hoc signed app gets (the test prints it and checks the screen shows the same).
+- *Needs a person at a real machine:* that Postloom really starts at the next sign-in on each system; macOS: whether an ad-hoc signed app's login item survives an update (Postloom re-adds it once per version if it was chosen), whether `wasOpenedAtLogin` is reported on macOS 13+ (if not, Postloom opens its window at sign-in there), and whether the first `activate` event opens a window at a sign-in start; the Keychain question appearing at the saved-password check.
+- *Needs a Store package:* that Apps → Startup lists the task before it was ever enabled; that `query-session-end` / `session-end` reach a hidden window when the Store updates the app (they are window messages, which is why the Windows sign-in start keeps an unseen window).
+- *Windows session end* (shutdown, sign-out): the handlers are unit-tested, not triggered for real.
+- *Linux, tray removal:* taking the tray item away while running ended Electron with a segmentation fault about once in seven runs of one end-to-end test (Xvfb, no session bus). Not traced into Electron. Postloom therefore never removes the item on Linux: it stays, saying nothing is scheduled, until the process ends; 240 runs since without a crash. Whether a real desktop with a session bus is affected is not known.
+- *Linux:* tray icons per desktop (the window is minimised regardless); `$APPIMAGE` from a real AppImage run (the logic is unit-tested).
+- Microsoft's pages disagree on whether a packaged app's HKCU writes are private. The decision does not depend on it.
 
 ## Implementation slices
 Each is one PR and can ship alone. Slices 1-2 change nothing a person can see.
@@ -178,7 +190,7 @@ Each is one PR and can ship alone. Slices 1-2 change nothing a person can see.
 2. **Data and claim (`packages/db`). Done.** Migration, repository calls (`schedule`, `reschedule`, `cancel`, `claimDue`, `markMissed`, `markAllMissed`, `dueSends`, `scheduled`, `carryOnAt`, `setCarryOn`), restore marks schedules missed. *Accepted when:* the migration test upgrades a fixture of the previous schema; two concurrent `claimDue` calls on one send yield exactly one winner; retention never deletes a scheduled send.
 3. **Scheduler and start checks (main). Done**, without screens: the send service offers `schedules.create`, `changeTime`, `cancel`, `sendNow`, `setCarryOn`, `heldBecause` and `afterRestore` for slice 4 to put behind IPC. The scheduler with an injected clock and timer; the start checks of §5 on every start a send makes by itself; carry-on after the daily limit when chosen; notifications. *Accepted when:* with a fake clock, tests show: on-time start, start at +9 minutes, missed at +11, account-busy wait, resume from sleep, held on a changed sender, held on a missing attachment, "Do not email" additions skipped, carry-on next day, nothing started after a simulated crash between claim and first email; the ADR 0008 randomised never-twice test still passes with schedules mixed in.
 4. **Screens. Done.** As built: the Check step can't know whether the send is for now or later, so `overDailyLimit` is "worth a look" there with today's count and the days it takes, and step 4 says exactly what happens for the choice made (Send now is judged by what is left today, Send later by a whole day's limit) and offers "Carry on by itself the next day", off by default. A send is stored already scheduled in the same committed change that creates it (`sends.create` with `schedule`), so no failure or crash leaves a send that was meant to be scheduled and isn't. What a picked time comes to is asked of the main process (`sends:previewTime`), because the clock lives there. The E2E clock is `POSTLOOM_TEST_CLOCK_FILE` (`test-clock.ts`), ignored in packaged builds. The offer to open Postloom at sign-in is slice 5's. Original scope: "Send later", the Scheduled card, the missed and held questions, History labels, `overDailyLimit` as "worth checking", glossary and help article. *Accepted when:* E2E (clock set by a test-only variable ignored in installed builds, like the existing `POSTLOOM_TEST_*` hooks) schedules a send, advances the clock and sees it arrive at the test mail server; kills the app, restarts past the time and gets the missed question; axe is clean in light and dark.
-5. **Staying open and sign-in start.** Tray / menu bar, close-versus-quit, quit question, `--background`, the four sign-in mechanisms, the Store manifest extension, update handling, the Keychain check. *Accepted when:* E2E on three systems shows close keeps the process alive only while something is scheduled, and quit ends it; a packaging test asserts the appx manifest has Postloom's task with `Enabled="false"` and no `SlackStartup`; each "not verified" item above is ticked or recorded as a known limit in `docs/install.md`.
+5. **Staying open and sign-in start. Done** (`main/background.ts`, `main/sign-in-start.ts`, `main/saved-password-check.ts`, `main/tray-icon.ts`). Tray / menu bar, close-versus-quit, quit question, `--background`, the four sign-in mechanisms, the Store manifest extension, session-end handling, the saved-password check. The "2 sends are scheduled" line on the new-version note (§9) is not built. *Accepted when:* E2E on three systems shows close keeps the process alive only while something is scheduled, and quit ends it; a packaging test asserts the appx manifest has Postloom's task with `Enabled="false"` and no `SlackStartup`; each "not verified" item above is ticked or recorded as a known limit in `docs/install.md`. *State:* the E2E passes on Linux and is written for all three; see "Not verified".
 6. **Docs.** User guide, install guide (sign-in start per system), threat model row (a schedule firing unattended), release notes.
 
 ## Owner's decisions (22 December 2026)

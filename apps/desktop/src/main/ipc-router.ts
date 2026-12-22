@@ -24,6 +24,8 @@ export interface IpcMainLike {
 export interface IpcRouterOptions {
   isTrustedUrl: (url: string) => boolean;
   onError?: (channel: IpcChannel, error: unknown) => void;
+  /** Told after each request that was answered without an error (it may have changed something). */
+  onHandled?: (channel: IpcChannel) => void;
 }
 
 /**
@@ -56,6 +58,7 @@ export function registerIpcHandlers(
 
       try {
         const output = outputSchema.parse(await handler(parsed.data));
+        options.onHandled?.(channel);
         return { ok: true, data: output };
       } catch (error) {
         options.onError?.(channel, error);

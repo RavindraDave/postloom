@@ -4,7 +4,7 @@ import {
   type ElectronApplication,
   type Page,
 } from '@playwright/test';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,22 +24,42 @@ export const appVersion = (
 export async function launchApp(
   userDataDir: string,
   extraEnv: Record<string, string> = {},
+  extraArgs: string[] = [],
 ): Promise<ElectronApplication> {
+  return electron.launch({
+    args: launchArgs(extraArgs),
+    env: launchEnv(userDataDir, extraEnv),
+  });
+}
+
+/** The arguments Electron needs to start the built app here, then any of the test's own. */
+export function launchArgs(extraArgs: string[] = []): string[] {
   // Chromium refuses to start as root with its OS sandbox (container dev
   // environments). CI runners are not root, so the sandbox is on there.
   const runningAsRoot = process.getuid?.() === 0;
   // Linux CI has no unlocked keyring; use Electron's basic store instead of
   // waiting on one. The app reports this as "weak" protection.
   const linuxPasswordStore = process.platform === 'linux' ? ['--password-store=basic'] : [];
-  return electron.launch({
-    args: [...(runningAsRoot ? ['--no-sandbox'] : []), ...linuxPasswordStore, appDir],
-    env: {
-      ...process.env,
-      NODE_ENV: 'production',
-      POSTLOOM_USER_DATA_DIR: userDataDir,
-      ...extraEnv,
-    },
-  });
+  return [...(runningAsRoot ? ['--no-sandbox'] : []), ...linuxPasswordStore, appDir, ...extraArgs];
+}
+
+/** The environment a test's Postloom runs in. */
+export function launchEnv(
+  userDataDir: string,
+  extraEnv: Record<string, string> = {},
+): Record<string, string> {
+  // Tests can't click the computer's own message boxes. Unless a test says
+  // otherwise, "something is scheduled, quit anyway?" is answered with yes,
+  // so closing the app at the end of a test never waits for a person.
+  const answers = join(userDataDir, 'test-dialog-answers.json');
+  if (!existsSync(answers)) writeFileSync(answers, JSON.stringify({ quitWithSchedules: 'quit' }));
+  return {
+    ...(process.env as Record<string, string>),
+    NODE_ENV: 'production',
+    POSTLOOM_USER_DATA_DIR: userDataDir,
+    POSTLOOM_TEST_DIALOGS: answers,
+    ...extraEnv,
+  };
 }
 
 export async function firstPage(app: ElectronApplication): Promise<Page> {

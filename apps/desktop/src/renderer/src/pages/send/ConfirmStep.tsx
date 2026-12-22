@@ -20,6 +20,7 @@ import {
 } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { SignInStartOffer } from '../../components/SignInStart';
 import { useNavigate } from 'react-router';
 import { errorKey } from '../../api/ipc';
 import {
@@ -147,6 +148,7 @@ export function ConfirmStep({ check, senderId, senders }: ConfirmStepProps) {
             <Text size="sm" c="var(--pl-ink-soft)">
               {t('send.confirm.laterNeeds')}
             </Text>
+            <SignInStartOffer />
             {overADay && (
               <Text size="sm" data-testid="over-a-day">
                 {t('send.confirm.overFirstDay', {
