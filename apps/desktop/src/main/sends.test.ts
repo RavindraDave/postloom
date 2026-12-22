@@ -285,6 +285,28 @@ describe('sending', () => {
     expect(delivered.filter((e) => e.to[0] === asha!.to[0])).toHaveLength(2);
   });
 
+  it('reopens a finished send when uncertain emails are to be sent again', async () => {
+    const { input } = await setUp();
+    respond = (email) =>
+      email.to[0] === 'cara@example.com' ? new SendFailure('uncertain', 'ETIMEDOUT') : null;
+    const started = await handlers['sends:start'](input);
+    await until(started.id, (s) => s.status === 'finished' && !s.running);
+    respond = () => null;
+
+    const reopened = await handlers['sends:resolveUncertain']({ id: started.id, action: 'resend' });
+    // Paused, not sending: the person presses "Carry on sending" when ready.
+    expect(reopened).toMatchObject({
+      status: 'paused',
+      pauseReason: 'user',
+      running: false,
+      counts: { pending: 1, uncertain: 0 },
+    });
+    await handlers['sends:resume']({ id: started.id });
+    const done = await until(started.id, (s) => s.status === 'finished' && !s.running);
+    expect(done.counts).toMatchObject({ sent: 3, pending: 0 });
+    expect(delivered.filter((e) => e.to[0] === 'cara@example.com')).toHaveLength(1);
+  });
+
   it('allows one running send per email account', async () => {
     const { input } = await setUp(60_000);
     const first = await handlers['sends:start'](input);

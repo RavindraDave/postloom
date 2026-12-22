@@ -247,6 +247,11 @@ export function createSendService(deps: SendServiceDeps) {
       if (!runner.isRunning(id) && counts.pending === 0 && send.status !== 'finished') {
         await repos.sends.setStatus(id, 'finished');
       }
+      // A finished send reopens for the ones to send again (as "Retry failed" does),
+      // waiting for "Carry on sending".
+      if (!runner.isRunning(id) && counts.pending > 0 && send.status === 'finished') {
+        await repos.sends.setStatus(id, 'paused', 'user');
+      }
       return summaryOf(id);
     },
 
