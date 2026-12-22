@@ -8,6 +8,21 @@ export const STARTUP_TASK_ID = 'PostloomStartup';
 
 const attribute = (tag, name) => new RegExp(`\\s${name}\\s*=\\s*["']([^"']*)["']`).exec(tag)?.[1];
 
+/** The manifest without its comments; null when one is never closed. */
+function withoutComments(xml) {
+  let kept = '';
+  let at = 0;
+  for (;;) {
+    const start = xml.indexOf('<!--', at);
+    if (start === -1) return kept + xml.slice(at);
+    const end = xml.indexOf('-->', start + 4);
+    if (end === -1) return null;
+    // A space, so what stood on either side can't join into something new.
+    kept += `${xml.slice(at, start)} `;
+    at = end + 3;
+  }
+}
+
 /**
  * Everything wrong with the manifest's startup task; an empty list means it
  * is right: exactly one task, Postloom's own, for the app's own program, and
@@ -16,7 +31,8 @@ const attribute = (tag, name) => new RegExp(`\\s${name}\\s*=\\s*["']([^"']*)["']
 export function startupTaskProblems(xml) {
   const problems = [];
   // Comments are not part of the manifest.
-  const manifest = xml.replace(/<!--[\s\S]*?-->/g, '');
+  const manifest = withoutComments(xml);
+  if (manifest === null) return ['The manifest has a comment that is never closed.'];
   if (/SlackStartup/.test(manifest)) {
     problems.push('The manifest has electron-builder\'s template task "SlackStartup".');
   }

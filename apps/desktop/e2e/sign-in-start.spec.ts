@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expectAccessible } from './a11y';
 import { expect, firstPage, launchApp, test } from './fixtures';
@@ -22,6 +22,15 @@ test('Linux: the switch writes an autostart file, shows its real state, and remo
   test.skip(process.platform !== 'linux', 'the autostart file is how Linux does it');
   const config = join(userDataDir, 'xdg-config');
   const file = join(config, 'autostart', 'postloom.desktop');
+  /** What is in the settings folder's list of programs to start (none: no such folder yet). */
+  const startsAtSignIn = () => {
+    try {
+      return readdirSync(join(config, 'autostart'));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw error;
+    }
+  };
   const app = await launchApp(userDataDir, {
     POSTLOOM_TEST_SIGN_IN_START: '1',
     XDG_CONFIG_HOME: config,
@@ -32,7 +41,7 @@ test('Linux: the switch writes an autostart file, shows its real state, and remo
   // Off, and nothing written, until the person chooses it.
   const toggle = page.getByRole('switch', { name: LABEL });
   await expect(toggle).not.toBeChecked();
-  expect(existsSync(file)).toBe(false);
+  expect(startsAtSignIn()).toEqual([]);
   await expectAccessible(page, 'Settings, with the sign-in switch');
 
   await toggle.click({ force: true });
@@ -55,7 +64,7 @@ test('Linux: the switch writes an autostart file, shows its real state, and remo
   expect(readFileSync(file, 'utf8')).not.toContain('Hidden=true');
   await page.getByRole('switch', { name: LABEL }).click({ force: true });
   await expect(page.getByRole('switch', { name: LABEL })).not.toBeChecked();
-  expect(existsSync(file)).toBe(false);
+  expect(startsAtSignIn()).toEqual([]);
   await app.close();
 });
 

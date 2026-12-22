@@ -4,7 +4,7 @@ import {
   type ElectronApplication,
   type Page,
 } from '@playwright/test';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -52,7 +52,12 @@ export function launchEnv(
   // otherwise, "something is scheduled, quit anyway?" is answered with yes,
   // so closing the app at the end of a test never waits for a person.
   const answers = join(userDataDir, 'test-dialog-answers.json');
-  if (!existsSync(answers)) writeFileSync(answers, JSON.stringify({ quitWithSchedules: 'quit' }));
+  try {
+    // `wx`: only when the test hasn't written its own answers.
+    writeFileSync(answers, JSON.stringify({ quitWithSchedules: 'quit' }), { flag: 'wx' });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+  }
   return {
     ...(process.env as Record<string, string>),
     NODE_ENV: 'production',

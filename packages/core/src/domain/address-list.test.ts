@@ -61,4 +61,26 @@ describe('parseAddressList', () => {
     const text = Array.from({ length: 5_000 }, (_, i) => `p${String(i)}@example.com`).join('\n');
     expect(parseAddressList(text).valid).toHaveLength(5_000);
   });
+
+  it('takes brackets and quotes off both ends of a piece, but not out of its middle', () => {
+    expect(parseAddressList(`([{"'asha@example.com'"}]) a)b`)).toEqual({
+      valid: ['asha@example.com'],
+      invalid: ['a)b'],
+    });
+  });
+
+  it.each([
+    ['closing brackets inside a word', `a${')'.repeat(99_000)}b`],
+    ['opening brackets', '('.repeat(99_000)],
+    ['tabs between angle brackets', `<a${'\t'.repeat(99_000)}b>`],
+    ['angle brackets never closed', '<'.repeat(99_000)],
+    ['quotes', `a${'"'.repeat(99_000)}b`],
+    ['at signs', `a${'@'.repeat(99_000)}b`],
+    ['dots', `a@b${'.'.repeat(99_000)}`],
+  ])('stays quick on a paste of nothing but %s', (_, text) => {
+    const started = Date.now();
+    parseAddressList(text);
+    // Was over ten seconds for the first of these; now a few milliseconds.
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
 });

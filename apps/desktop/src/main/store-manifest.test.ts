@@ -137,6 +137,12 @@ describe('the Microsoft Store package and starting at sign-in', () => {
     ).toEqual(['The startup task does not start as a full-trust desktop app.']);
   });
 
+  it('refuses a manifest with a comment that is never closed', () => {
+    expect(startupTaskProblems('<Package><!-- a --><!-- b </Package>')).toEqual([
+      'The manifest has a comment that is never closed.',
+    ]);
+  });
+
   it('is not fooled by a task that only appears in a comment', () => {
     expect(
       startupTaskProblems(

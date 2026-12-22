@@ -14,9 +14,19 @@ const BRACKETED = /<([^<>\n]*)>/g;
 const QUOTED = /"([^"\n]*)"/g;
 const WORD = /[^\s,;]+/g;
 /** Quotes and brackets people (and email programs) wrap addresses in. */
-const WRAPPING = /^[\s"'([{]+|[\s"')\]}]+$/g;
+const WRAPS_BEFORE = /[\s"'([{]/;
+const WRAPS_AFTER = /[\s"')\]}]/;
 
-const clean = (piece: string) => piece.replace(WRAPPING, '').replace(/^mailto:/i, '');
+/** Without what it is wrapped in. Walks in from each end once, so a long run of brackets is no slower. */
+function unwrap(piece: string): string {
+  let start = 0;
+  let end = piece.length;
+  while (start < end && WRAPS_BEFORE.test(piece.charAt(start))) start += 1;
+  while (end > start && WRAPS_AFTER.test(piece.charAt(end - 1))) end -= 1;
+  return piece.slice(start, end);
+}
+
+const clean = (piece: string) => unwrap(piece).replace(/^mailto:/i, '');
 
 /**
  * Reads addresses typed or pasted in one go: separated by commas, semicolons,
