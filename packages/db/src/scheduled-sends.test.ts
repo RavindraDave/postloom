@@ -463,7 +463,7 @@ async function databaseBeforeSchedules(file: string): Promise<void> {
   const raw = new DatabaseSync(file);
   const db = new Kysely<unknown>({ dialect: nodeSqliteDialect(raw) });
   const before = Object.fromEntries(
-    Object.entries(MIGRATIONS).filter(([name]) => name < '0010-scheduled-sends'),
+    Object.entries(MIGRATIONS).filter(([name]) => name < '0008-scheduled-sends'),
   );
   const migrator = new Migrator({ db, provider: { getMigrations: () => Promise.resolve(before) } });
   const { error } = await migrator.migrateToLatest();
@@ -516,7 +516,7 @@ async function databaseBeforeSchedules(file: string): Promise<void> {
   await db.destroy();
 }
 
-describe('migration 0010: scheduled sends', () => {
+describe('migration 0008: scheduled sends', () => {
   it('upgrades a database from the previous version, keeping every send as it was', async () => {
     const tmp = tempDir();
     cleanups.push(tmp.cleanup);
@@ -525,8 +525,8 @@ describe('migration 0010: scheduled sends', () => {
 
     const opened = await openDatabase({ file, backupDir: join(tmp.dir, 'backups') });
     cleanups.push(() => opened.close());
-    expect(opened.applied).toEqual(['0010-scheduled-sends']);
-    expect(opened.backupPath).toMatch(/before-0010-scheduled-sends/);
+    expect(opened.applied).toEqual(['0008-scheduled-sends']);
+    expect(opened.backupPath).toMatch(/before-0008-scheduled-sends/);
 
     const repos = createRepositories(opened.db);
     const sends = new Map((await repos.sends.list()).map((send) => [send.id, send]));
