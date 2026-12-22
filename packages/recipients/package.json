@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@postloom/core": "workspace:*",
-    "papaparse": "5.7.0",
+    "papaparse": "5.7.2",
     "read-excel-file": "9.3.10"
   },
   "devDependencies": {
