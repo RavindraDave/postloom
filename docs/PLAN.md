@@ -283,7 +283,7 @@ Organize the renderer **by feature** (`features/templates`, `features/send`, `fe
 | Table | Key columns | Notes |
 |---|---|---|
 | `app_settings` | key, value_json | App-level defaults (delay, daily cap, theme, retention…). |
-| `email_accounts` | id, name, provider_preset, auth_type (`password`/`oauth`), host, port, security (`starttls`/`tls`), username, secret_ref, daily_cap?, delay_ms?, last_tested_at, last_test_ok, created_at, updated_at | The secret itself lives in the keychain-backed secrets store; `secret_ref` points to it. `NULL` limits mean "inherit". |
+| `email_accounts` | id, name, provider_preset, auth_type (`password`/`oauth`), host, port, security (`starttls`/`tls`), username, address?, secret_ref, daily_cap?, delay_ms?, last_tested_at, last_test_ok, created_at, updated_at | The secret itself lives in the keychain-backed secrets store; `secret_ref` points to it. `NULL` limits mean "inherit". `username` is the sign-in name; `address` is the address the account sends from (`NULL` on older accounts, which send from `username`). |
 | `brand_kits` | id, name, logo_asset_id, primary_color, secondary_color, font_family, footer_html | |
 | `sender_profiles` | id, name, email_account_id (FK), from_name, from_address, reply_to?, default_cc?, default_bcc?, signature_json, brand_kit_id?, delay_ms?, daily_cap? | `from_address` is validated against the account (warn if the provider may reject it). |
 | `templates` | id, name, category, subject, design_json, design_schema_version, compiled_html, compiled_text, default_sender_profile_id?, required_fields_json, thumbnail_asset_id, created_at, updated_at, deleted_at | Soft delete. `design_json` is the source of truth; the compiled output is a cache. |

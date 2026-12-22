@@ -176,6 +176,7 @@ export function createAccountHandlers({
     port: account.port,
     security: account.security,
     username: account.username,
+    address: account.address,
     auth: account.auth,
     hasPassword: account.hasSecret,
     dailyLimit: account.dailyLimit,
@@ -325,12 +326,17 @@ export function createAccountHandlers({
         extraCa,
       });
       const account = existing
-        ? await repos.accounts.update(existing.id, { ...connection, auth: provider })
+        ? await repos.accounts.update(existing.id, {
+            ...connection,
+            auth: provider,
+            address: signedIn.email,
+          })
         : await repos.accounts.create({
             ...connection,
             auth: provider,
             name: name?.trim() || signedIn.email,
             username: signedIn.email,
+            address: signedIn.email,
             dailyLimit: null,
             delayMs: null,
           });
@@ -367,10 +373,11 @@ export function createAccountHandlers({
 
     'accounts:sendTestEmail': async ({ id, to }) => {
       const account = await repos.accounts.get(id);
-      const recipient = to ?? account.username;
+      // The account's own address: its sign-in name may be a word like "apikey".
+      const recipient = to ?? account.address;
       const { html, text } = await compileMjml(writeDocumentToMjml(TEST_EMAIL));
       await smtp.send(await savedConfig(account), {
-        from: { name: 'Postloom', address: account.username },
+        from: { name: 'Postloom', address: account.address },
         to: [recipient],
         subject: 'Postloom test email',
         html,

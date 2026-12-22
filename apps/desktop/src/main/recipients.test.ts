@@ -57,6 +57,7 @@ async function setUp(dailyLimit?: number) {
     port: 587,
     security: 'starttls',
     username: 'office@example.com',
+    address: 'office@example.com',
     password: 'secret',
     ...(dailyLimit !== undefined && { dailyLimit }),
   });

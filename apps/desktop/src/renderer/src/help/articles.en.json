@@ -82,12 +82,21 @@
   },
   "connect-other": {
     "title": "Other email providers",
-    "summary": "Yahoo, Zoho, iCloud and your own company mail server.",
+    "summary": "Yahoo, Zoho, iCloud, AOL, Fastmail, GMX, sending services and your own company mail server.",
     "sections": [
       {
         "heading": "What you need",
         "body": [
           "Your email address, a password (often an app password), and your provider's outgoing mail server (SMTP) name and port. Postloom fills these in for the providers it knows."
+        ]
+      },
+      {
+        "heading": "Sending services",
+        "body": [
+          "A sending service is a company that sends email for your own domain, such as Brevo, Amazon SES, SendGrid, Mailgun, Postmark, Mailjet or Resend. Choose More providers and sending services to find them.",
+          "You need an account with the service, and your domain must already be set up there. A sending service can't send from a Gmail, Outlook or Yahoo address.",
+          "Instead of a password the service gives you a key, and sometimes a sign-in name to go with it. Postloom says what each service calls them. The address your emails come from is asked for separately, and must be on the domain you set up with the service.",
+          "How many emails a sending service allows in a day depends on your plan, so Postloom uses the daily limit from Settings. Check what your plan allows before a large send."
         ]
       },
       {

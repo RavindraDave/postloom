@@ -40,6 +40,7 @@ export const sampleAccount: EmailAccountInfo = {
   port: 587,
   security: 'starttls',
   username: 'asha@example.com',
+  address: 'asha@example.com',
   auth: 'password',
   hasPassword: true,
   dailyLimit: null,
@@ -133,7 +134,7 @@ export function mockApi(overrides: DeepPartial<PostloomApi> = {}): PostloomApi {
       ),
       signInCancel: vi.fn(() => ok({ ok: true as const })),
       test: vi.fn(() => ok(sampleAccount)),
-      sendTestEmail: vi.fn(() => ok({ sentTo: sampleAccount.username })),
+      sendTestEmail: vi.fn(() => ok({ sentTo: sampleAccount.address })),
       ...overrides.accounts,
     },
     senders: {

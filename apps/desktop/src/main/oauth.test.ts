@@ -151,6 +151,7 @@ describe('accounts that sign in with Google or Microsoft', () => {
       auth: 'google',
       provider: 'gmail',
       username: 'asha@gmail.example',
+      address: 'asha@gmail.example',
       name: 'asha@gmail.example',
       lastTestOk: true,
     });
@@ -161,7 +162,12 @@ describe('accounts that sign in with Google or Microsoft', () => {
   it('checks a Microsoft account can send before saving it', async () => {
     const { handlers, verify } = setUp();
     const account = await handlers['accounts:signIn']({ provider: 'microsoft', name: 'Work' });
-    expect(account).toMatchObject({ auth: 'microsoft', provider: 'outlook', name: 'Work' });
+    expect(account).toMatchObject({
+      auth: 'microsoft',
+      provider: 'outlook',
+      name: 'Work',
+      address: 'asha@outlook.example',
+    });
     const config = verify.mock.calls[0]?.[0];
     expect(config).toMatchObject({
       host: 'smtp-mail.outlook.com',
@@ -176,6 +182,7 @@ describe('accounts that sign in with Google or Microsoft', () => {
     const first = await handlers['accounts:signIn']({ provider: 'google' });
     const again = await handlers['accounts:signIn']({ provider: 'google', accountId: first.id });
     expect(again.id).toBe(first.id);
+    expect(again.address).toBe('asha@gmail.example');
     expect(await handlers['accounts:list'](undefined)).toHaveLength(1);
 
     fake.emails.google = 'someone-else@gmail.example';

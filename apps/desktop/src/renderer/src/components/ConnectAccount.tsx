@@ -29,10 +29,16 @@ export function ConnectAccount({
   provider,
   onConnected,
   secondaryAction,
+  initialAddress,
+  onProviderChange,
 }: {
   provider: ProviderId;
   onConnected: (account: EmailAccountInfo) => void;
   secondaryAction?: ReactNode;
+  /** An address typed before switching to this provider. */
+  initialAddress?: string;
+  /** Called when the person takes up the offer of a known provider's settings. */
+  onProviderChange?: (provider: ProviderId, address: string) => void;
 }) {
   const { t } = useTranslation();
   const signIn = useSignInFor(provider);
@@ -78,6 +84,8 @@ export function ConnectAccount({
         provider={provider}
         onConnected={onConnected}
         secondaryAction={secondaryAction}
+        initialAddress={initialAddress}
+        onProviderChange={onProviderChange}
       />
     </Stack>
   );

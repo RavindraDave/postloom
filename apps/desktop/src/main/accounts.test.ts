@@ -29,6 +29,7 @@ const gmail = {
   port: 587,
   security: 'starttls' as const,
   username: 'office@example.com',
+  address: 'office@example.com',
   password: 'abcd efgh ijkl mnop',
 };
 
@@ -153,6 +154,59 @@ describe('email accounts', () => {
 
     await handlers['accounts:sendTestEmail']({ id, to: 'friend@example.com' });
     expect(send.mock.calls[1]?.[1].to).toEqual(['friend@example.com']);
+  });
+
+  it('keeps the sending address apart from a sign-in name like "apikey"', async () => {
+    const account = await handlers['accounts:create']({
+      name: 'Newsletters',
+      provider: 'sendgrid',
+      host: 'smtp.sendgrid.net',
+      port: 587,
+      security: 'starttls',
+      username: 'apikey',
+      address: 'hello@brightlane.example',
+      password: 'a-secret-key',
+    });
+    expect(account).toMatchObject({ username: 'apikey', address: 'hello@brightlane.example' });
+    // Signs in with the name, and stores the key exactly as a password is stored.
+    expect(verify).toHaveBeenCalledWith(
+      expect.objectContaining({ username: 'apikey', password: 'a-secret-key' }),
+    );
+    const cipher = await repos.accounts.getSecret(account.id);
+    expect(new TextDecoder().decode(cipher ?? new Uint8Array())).toBe('sealed:a-secret-key');
+    expect(JSON.stringify(await handlers['accounts:list'](undefined))).not.toContain(
+      'a-secret-key',
+    );
+
+    expect(await handlers['accounts:sendTestEmail']({ id: account.id })).toEqual({
+      sentTo: 'hello@brightlane.example',
+    });
+    const [config, email] = send.mock.calls[0] ?? [];
+    expect(config).toMatchObject({ username: 'apikey', password: 'a-secret-key' });
+    expect(email).toMatchObject({
+      to: ['hello@brightlane.example'],
+      from: { address: 'hello@brightlane.example' },
+    });
+  });
+
+  it('sends from the sign-in name on an account saved before addresses were kept', async () => {
+    // What migration 0007 leaves for an older account: no address of its own.
+    const old = await repos.accounts.create({
+      name: 'Older account',
+      provider: 'other',
+      host: 'mail.example.com',
+      port: 465,
+      security: 'tls',
+      username: 'me@example.com',
+      dailyLimit: null,
+      delayMs: null,
+    });
+    await repos.accounts.setSecret(old.id, new TextEncoder().encode('sealed:pw'));
+    const [listed] = await handlers['accounts:list'](undefined);
+    expect(listed).toMatchObject({ username: 'me@example.com', address: 'me@example.com' });
+    expect(await handlers['accounts:sendTestEmail']({ id: old.id })).toEqual({
+      sentTo: 'me@example.com',
+    });
   });
 
   it('explains when the saved password is missing', async () => {

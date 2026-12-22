@@ -68,6 +68,16 @@ Postloom, not your normal one, and you can remove it at any time.
   team may need to turn on "Authenticated SMTP" for your mailbox.
 - **Yahoo, Zoho, iCloud:** Postloom fills in the server details for you. You
   add your address and an app password.
+- **AOL, Fastmail, GMX:** choose **More providers and sending services**.
+  Postloom fills in the server details. AOL and Fastmail need an app password.
+  GMX needs "POP3 and IMAP" access switched on in its email settings first.
+- **Sending services** (Brevo, Amazon SES, SendGrid, Mailgun, Postmark,
+  Mailjet, Resend): a sending service is a company that sends email for your
+  own domain. They are under **More providers and sending services**. You need
+  an account with the service and your domain set up there; it can't send from
+  a Gmail, Outlook or Yahoo address. Instead of a password you paste the
+  **key** the service gives you (Postloom says what each service calls it),
+  and the address your emails should come from.
 - **Something else** (your company's or your own mail server): you need your
   outgoing mail server (SMTP) name, port and security setting from your
   provider, plus the username and password.

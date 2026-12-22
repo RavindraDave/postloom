@@ -99,3 +99,82 @@ test('the saved account keeps working after a restart', async ({ userDataDir }) 
   expect(mail.received).toHaveLength(1);
   await app.close();
 });
+
+test('a sending service connects with a sign-in name that is not an address', async ({
+  userDataDir,
+}) => {
+  // The service's fixed sign-in name; emails come from the person's own address.
+  const KEY = 'SG.test-key-0123456789';
+  const FROM = 'hello@brightlane.example';
+  const service = await startTestMailServer({ username: 'apikey', password: KEY });
+  try {
+    const caFile = join(userDataDir, 'test-ca.pem');
+    writeFileSync(caFile, service.caPem);
+    const app = await launchApp(userDataDir, { POSTLOOM_TEST_EXTRA_CA_FILE: caFile });
+    const page = await firstPage(app);
+
+    await page.getByRole('button', { name: 'Connect your email' }).click();
+    await page.getByRole('button', { name: "Let's start" }).click();
+
+    // The first look is the usual six; the rest wait behind one line.
+    await expect(page.getByRole('radio')).toHaveCount(6);
+    await page.getByRole('button', { name: 'More providers and sending services' }).click();
+    await expect(page.getByRole('group', { name: 'Sending services' })).toBeVisible();
+    await expectAccessible(page, 'Choosing a provider, with the longer list open');
+    await page.getByRole('radio', { name: /SendGrid/ }).check();
+    await expect(page.getByRole('note')).toContainText('sends emails for your own domain');
+    await page.getByRole('button', { name: 'Continue with SendGrid' }).click();
+
+    await expect(page.getByText("can't send from a Gmail, Outlook or Yahoo address")).toBeVisible();
+    await expect(page.getByLabel(/Sign-in name/)).toHaveCount(0);
+    await page.getByLabel('The address your emails come from').fill(FROM);
+    await page.getByLabel('Key from SendGrid').fill('not-the-key');
+    // Point SendGrid's settings at the local test server.
+    await page.getByRole('button', { name: 'Show server details' }).click();
+    await page.getByLabel('Outgoing mail server (SMTP)').fill('localhost');
+    await page.getByLabel('Port').fill(String(service.port));
+    await expectAccessible(page, 'Connecting a sending service');
+
+    // A wrong key is explained in the service's terms, and nothing is saved.
+    await page.getByRole('button', { name: 'Check and save' }).click();
+    await expect(page.getByRole('alert')).toContainText("SendGrid didn't accept the key");
+
+    await page.getByLabel('Key from SendGrid').fill(KEY);
+    await page.getByRole('button', { name: 'Check and save' }).click();
+
+    // The first sender uses the address, not the sign-in name.
+    await expect(page.getByLabel('Email address people see')).toHaveValue(FROM);
+    await page.getByLabel('Name people see').fill('Brightlane');
+    await page.getByRole('button', { name: 'Continue' }).click();
+
+    await expect(page.getByText(`We'll send a short email to ${FROM}`)).toBeVisible();
+    await page.getByRole('button', { name: 'Send the test email' }).click();
+    await expect(page.getByText('Sent! Check your inbox')).toBeVisible();
+    expect(service.received).toHaveLength(1);
+    expect(service.received[0]?.from).toBe(FROM);
+    expect(service.received[0]?.to).toEqual([FROM]);
+
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByRole('heading', { name: "You're all set" })).toBeVisible();
+    await page.getByRole('button', { name: 'Go to Home' }).click();
+
+    // The account shows its address, never the sign-in name.
+    await page.getByRole('link', { name: 'Senders & accounts' }).click();
+    const card = page.getByRole('region', { name: 'My SendGrid' });
+    await expect(card).toContainText(FROM);
+    await expect(card).not.toContainText('apikey');
+    await card.getByRole('button', { name: 'Send me a test email' }).click();
+    await expect(page.getByText(`Test email sent to ${FROM}`)).toBeVisible();
+    expect(service.received).toHaveLength(2);
+    await app.close();
+
+    // The key is encrypted at rest, exactly like a password.
+    for (const file of readdirSync(userDataDir).filter((name) =>
+      name.startsWith('postloom.sqlite'),
+    )) {
+      expect(readFileSync(join(userDataDir, file)).includes(KEY)).toBe(false);
+    }
+  } finally {
+    await service.close();
+  }
+});

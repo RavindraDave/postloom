@@ -20,6 +20,8 @@ export interface EmailAccountsTable {
   port: number;
   security: string;
   username: string;
+  /** The address this account sends from; empty on older accounts, which send from `username`. */
+  address: string | null;
   /** 'password', 'google' or 'microsoft' (see AccountAuth). */
   auth: Generated<string>;
   /** Password, or OAuth refresh token, encrypted by the OS keychain (Electron safeStorage); never plaintext. */

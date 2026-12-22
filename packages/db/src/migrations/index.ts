@@ -5,6 +5,7 @@ import { sendPauses } from './0003-send-pauses';
 import { sendAttachments } from './0004-send-attachments';
 import { senderSignatures } from './0005-sender-signatures';
 import { accountAuth } from './0006-account-auth';
+import { accountAddress } from './0007-account-address';
 
 /** All migrations, in order. Names sort lexically, so keep the numeric prefix. */
 export const MIGRATIONS: Record<string, Migration> = {
@@ -14,6 +15,7 @@ export const MIGRATIONS: Record<string, Migration> = {
   '0004-send-attachments': sendAttachments,
   '0005-sender-signatures': senderSignatures,
   '0006-account-auth': accountAuth,
+  '0007-account-address': accountAddress,
 };
 
 export const migrationProvider: MigrationProvider = {

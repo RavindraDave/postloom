@@ -36,7 +36,7 @@ export function createTemplateTestHandler({
       const document = readDocument(template);
       const sender = await repos.senders.get(senderId);
       const account = await repos.accounts.get(sender.emailAccountId);
-      const recipient = to ?? account.username;
+      const recipient = to ?? account.address;
 
       const brand = await senderBrand(repos, sender);
       const look = lookFromBrand(brand, sender.fromName, signatureFromStored(sender.signature));

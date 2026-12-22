@@ -1,4 +1,9 @@
-import { isPlausibleEmail, type AppErrorShape } from '@postloom/core';
+import {
+  isPlausibleEmail,
+  PROVIDER_IDS,
+  type AppErrorShape,
+  type ProviderId,
+} from '@postloom/core';
 import {
   assetIdSchema,
   EMAIL_FONTS,
@@ -151,7 +156,8 @@ const connectionSchema = z.object({
  */
 const passwordSchema = z.string().min(1).max(256);
 
-export const providerIdSchema = z.enum(['gmail', 'outlook', 'yahoo', 'zoho', 'icloud', 'other']);
+/** Every provider the app has settings for; the list itself lives in `@postloom/core`. */
+export const providerIdSchema = z.enum(PROVIDER_IDS as [ProviderId, ...ProviderId[]]);
 
 /** How an account signs in: a password, or Google's or Microsoft's own sign-in. */
 export const accountAuthSchema = z.enum(['password', 'google', 'microsoft']);
@@ -161,6 +167,11 @@ export const emailAccountSchema = connectionSchema.extend({
   id: idSchema,
   name: z.string(),
   provider: providerIdSchema,
+  /**
+   * The address this account sends from. Accounts saved before it was kept
+   * apart show their sign-in name here, which is not always an address.
+   */
+  address: z.string(),
   auth: accountAuthSchema,
   hasPassword: z.boolean(),
   dailyLimit: z.number().int().nullable(),
@@ -174,6 +185,8 @@ export const emailAccountSchema = connectionSchema.extend({
 export const createAccountInputSchema = connectionSchema.extend({
   name: z.string().trim().min(1).max(80),
   provider: providerIdSchema,
+  /** The address emails come from; the sign-in name (`username`) may be something else. */
+  address: emailSchema,
   password: passwordSchema,
   dailyLimit: z.number().int().min(1).max(100_000).nullable().optional(),
   delayMs: z.number().int().min(0).max(60_000).nullable().optional(),
