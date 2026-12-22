@@ -34,13 +34,14 @@ export async function launchApp(
 
 /** The arguments Electron needs to start the built app here, then any of the test's own. */
 export function launchArgs(extraArgs: string[] = []): string[] {
-  // Chromium refuses to start as root with its OS sandbox (container dev
-  // environments). CI runners are not root, so the sandbox is on there.
-  const runningAsRoot = process.getuid?.() === 0;
+  // Playwright starts every app without Chromium's OS sandbox on Linux. An app
+  // a test starts by itself needs the same: CI's Linux runners don't let an
+  // unpacked Electron set the sandbox up, and it dies at once.
+  const noSandbox = process.platform === 'linux' ? ['--no-sandbox'] : [];
   // Linux CI has no unlocked keyring; use Electron's basic store instead of
   // waiting on one. The app reports this as "weak" protection.
   const linuxPasswordStore = process.platform === 'linux' ? ['--password-store=basic'] : [];
-  return [...(runningAsRoot ? ['--no-sandbox'] : []), ...linuxPasswordStore, appDir, ...extraArgs];
+  return [...noSandbox, ...linuxPasswordStore, appDir, ...extraArgs];
 }
 
 /** The environment a test's Postloom runs in. */

@@ -95,7 +95,8 @@ test('Windows: the switch adds a quoted per-user Run entry, and removes it', asy
     console.warn(`[sign-in start] Run entry: ${entry ?? '(none)'}`);
     expect(entry).toBeDefined();
     // The program is in one pair of quotes, so a space in its path can't start something else.
-    expect(entry).toMatch(/REG_SZ\s+"[^"]+\.exe" [^"]/);
+    // (Between it and --background stands the app's folder, only when run from the source.)
+    expect(entry).toMatch(/REG_SZ\s+"[^"]+\.exe" ("[^"]+" )?--background\s*$/);
     // And Windows reads it back as this very program, switched on.
     const readBack = await app.evaluate(({ app: electronApp }) => ({
       program: process.execPath,

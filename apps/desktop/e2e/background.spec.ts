@@ -194,7 +194,10 @@ function startAgain(userDataDir: string, args: string[] = []): Promise<number | 
     stdio: 'ignore',
   });
   return new Promise((resolve) => {
-    child.once('exit', resolve);
+    child.once('exit', (code, signal) => {
+      if (signal) console.warn(`[start again] ended by ${signal}`);
+      resolve(code);
+    });
   });
 }
 
