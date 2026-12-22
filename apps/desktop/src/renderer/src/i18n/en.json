@@ -1001,6 +1001,18 @@
       "uncertain": "May or may not have been sent"
     }
   },
+  "unsubscribe": {
+    "title": "A way to stop these emails",
+    "switch": "Tell people how to stop these emails",
+    "switchHint": "Adds a small last line to every email from this template.",
+    "textLabel": "The line",
+    "textHint": "Plain words, on one line. Empty it to use the usual wording. Open Preview to see it.",
+    "defaultText": "If you'd rather not get these emails, reply to this email to tell me and I won't email you again.",
+    "howReply": "People ask by replying to you. Postloom doesn't read your mailbox, so it can't take anyone off for you.",
+    "howList": "When someone asks, add them to your <list>“Do not email” list</list>. Postloom then never sends to them again.",
+    "howButton": "Some mail programs show their own “Unsubscribe” button. It writes an email with the subject “Unsubscribe” to {{address}}.",
+    "howButtonNoSender": "Some mail programs show their own “Unsubscribe” button. It writes an email with the subject “Unsubscribe” to the sender's reply address."
+  },
   "doNotEmail": {
     "title": "“Do not email” list",
     "intro": "Postloom never sends to the addresses on this list, whichever list or template you use. Capital letters don't matter.",

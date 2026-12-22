@@ -7,6 +7,8 @@ export interface MessageParts {
   template: PreparedTemplate;
   from: { name: string; address: string };
   replyTo?: string | undefined;
+  /** Where "stop these emails" requests go, when the template adds that line. */
+  unsubscribeTo?: string | undefined;
   inlineImages: InlineImage[];
   /** Reads a person's attachments (tests fake it). */
   readFiles?: (paths: string[]) => Promise<FileAttachment[]>;
@@ -24,6 +26,8 @@ export function createMessageBuilder(parts: MessageParts) {
       cc: person.cc,
       bcc: person.bcc,
       replyTo: parts.replyTo,
+      // Only ever the sender's address: a person's details never reach this header.
+      unsubscribeTo: parts.unsubscribeTo,
       subject,
       html,
       text,

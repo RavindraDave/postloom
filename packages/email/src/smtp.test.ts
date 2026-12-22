@@ -5,7 +5,9 @@ import { SMTPServer, type SMTPServerOptions } from 'smtp-server';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   assertNoHeaderInjection,
+  listUnsubscribeHeader,
   sendEmail,
+  toMailOptions,
   verifySmtpAccount,
   type OutgoingEmail,
   type SmtpAccountConfig,
@@ -151,6 +153,103 @@ describe('SMTP sending', () => {
     await expect(verifySmtpAccount(account(port))).rejects.toMatchObject({
       code: 'EMAIL_CONNECTION_FAILED',
     });
+  });
+});
+
+describe('the List-Unsubscribe header', () => {
+  const headerOf = (message: string) =>
+    /^List-Unsubscribe:\s*(.*)$/im.exec(message.replace(/\r\n[ \t]+/g, ' '))?.[1];
+
+  it('asks mail programs to write to the address, with a clear subject', async () => {
+    const port = await startServer();
+
+    await sendEmail(account(port), { ...email, unsubscribeTo: 'accounts@example.com' });
+
+    const message = received[0] ?? '';
+    expect(headerOf(message)).toBe('<mailto:accounts@example.com?subject=Unsubscribe>');
+    // Stopping is by email: nothing may promise one click.
+    expect(message).not.toMatch(/List-Unsubscribe-Post/i);
+    expect(message).not.toMatch(/https?:/i);
+  });
+
+  it('is left out unless asked for', async () => {
+    const port = await startServer();
+
+    await sendEmail(account(port), email);
+
+    expect(received[0]).not.toMatch(/List-Unsubscribe/i);
+    expect(toMailOptions(email)).not.toHaveProperty('headers');
+  });
+
+  it.each([
+    ['plain', 'asha@example.com', '<mailto:asha@example.com?subject=Unsubscribe>'],
+    [
+      'plus and dots',
+      'asha.k+billing@mail.example.co.in',
+      '<mailto:asha.k%2Bbilling@mail.example.co.in?subject=Unsubscribe>',
+    ],
+    [
+      'characters that mean something in a link',
+      "a?b&c=d#e%f'g!h*i@example.com",
+      '<mailto:a%3Fb%26c%3Dd%23e%25f%27g%21h%2Ai@example.com?subject=Unsubscribe>',
+    ],
+    [
+      'letters outside English',
+      'jörg@bücher.example',
+      '<mailto:j%C3%B6rg@b%C3%BCcher.example?subject=Unsubscribe>',
+    ],
+  ])('encodes an address with %s', (_what, address, expected) => {
+    expect(listUnsubscribeHeader(address)).toBe(expected);
+  });
+
+  it.each([
+    ['nothing', ''],
+    ['a line break', 'a@example.com\r\nBcc: x@example.com'],
+    ['a second address', 'a@example.com,x@example.com'],
+    ['an end to the link', 'a@example.com>,<https://evil.example/'],
+    ['a name', 'Asha <a@example.com>'],
+    ['spaces', 'a b@example.com'],
+    ['two @', 'a@b@example.com'],
+    ['no @', 'example.com'],
+    ['far too many characters', `${'a'.repeat(250)}@example.com`],
+  ])('adds no header for an address with %s', (_what, address) => {
+    expect(listUnsubscribeHeader(address)).toBeUndefined();
+  });
+
+  it('is always one plain line, whatever the address', () => {
+    const pieces = [
+      'a',
+      '@',
+      '.',
+      '\r',
+      '\n',
+      ' ',
+      '<',
+      '>',
+      ',',
+      '?',
+      '&',
+      '%',
+      'é',
+      '"',
+      '\0',
+      ':',
+    ];
+    let seed = 7;
+    const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648);
+    for (let i = 0; i < 2000; i += 1) {
+      const length = 1 + (next() % 12);
+      const address = Array.from({ length }, () => pieces[next() % pieces.length]).join('');
+      const header = listUnsubscribeHeader(address);
+      if (header === undefined) continue;
+      expect(header).toMatch(/^<mailto:[A-Za-z0-9%._~-]+@[A-Za-z0-9%._~-]+\?subject=Unsubscribe>$/);
+    }
+  });
+
+  it('refuses an email whose unsubscribe address has a line break', async () => {
+    await expect(
+      sendEmail(account(1), { ...email, unsubscribeTo: 'a@example.com\r\nBcc: x@example.com' }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
   });
 });
 

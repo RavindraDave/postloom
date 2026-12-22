@@ -17,6 +17,7 @@ export interface SendJob {
   smtp: SmtpAccountConfig;
   from: { name: string; address: string };
   replyTo?: string | undefined;
+  unsubscribeTo?: string | undefined;
   template: PreparedTemplate;
   inlineImages: InlineImage[];
   delayMs: number;
@@ -44,6 +45,7 @@ export async function runJob(job: SendJob, ports: JobPorts): Promise<Outcome> {
         template: job.template,
         from: job.from,
         replyTo: job.replyTo,
+        unsubscribeTo: job.unsubscribeTo,
         inlineImages: job.inlineImages,
       }),
       delayMs: job.delayMs,
