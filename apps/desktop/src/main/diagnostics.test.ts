@@ -37,6 +37,7 @@ describe('diagnostics', () => {
       port: 587,
       security: 'starttls',
       username: 'asha@secret-company.example',
+      address: 'asha@secret-company.example',
       password: 'hunter2-app-password',
     });
     const sender = await handlers['senders:create']({

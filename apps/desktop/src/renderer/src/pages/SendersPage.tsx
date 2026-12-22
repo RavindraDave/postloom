@@ -265,10 +265,12 @@ function SenderDetails({ sender, accounts }: { sender: SenderInfo; accounts: Ema
     dailyLimit.source === 'account'
       ? t('senders.limitFromAccount', { account: accountName })
       : dailyLimit.source === 'provider' && account
-        ? t('senders.limitFromProvider', {
-            provider: PROVIDER_PRESETS[account.provider].label,
-            limit: dailyLimit.value,
-          })
+        ? t(
+            PROVIDER_PRESETS[account.provider].dailyLimitIsOurs
+              ? 'senders.limitFromPostloom'
+              : 'senders.limitFromProvider',
+            { provider: PROVIDER_PRESETS[account.provider].label, limit: dailyLimit.value },
+          )
         : t('senders.limitFromApp');
 
   const saveDelay = (value: number | null) => {
@@ -414,7 +416,7 @@ function SenderForm({
   const account = accounts.find((candidate) => candidate.id === accountId);
   const [name, setName] = useState(sender?.name ?? '');
   const [fromName, setFromName] = useState(sender?.fromName ?? '');
-  const [fromAddress, setFromAddress] = useState(sender?.fromAddress ?? account?.username ?? '');
+  const [fromAddress, setFromAddress] = useState(sender?.fromAddress ?? account?.address ?? '');
   const [replyTo, setReplyTo] = useState(sender?.replyTo ?? '');
   const [signature, setSignature] = useState(sender?.signature ?? null);
   const [submitted, setSubmitted] = useState(false);
@@ -492,7 +494,7 @@ function SenderForm({
           label={t('senders.accountLabel')}
           data={accounts.map((option) => ({
             value: option.id,
-            label: `${option.name} (${option.username})`,
+            label: `${option.name} (${option.address})`,
           }))}
           value={accountId}
           onChange={(value) => {
@@ -530,6 +532,8 @@ function AccountsTab({ accounts }: { accounts: EmailAccountInfo[] }) {
   const { t } = useTranslation();
   const [connecting, { open, close }] = useDisclosure(false);
   const [provider, setProvider] = useState<keyof typeof PROVIDER_PRESETS | null>(null);
+  // An address typed under "Something else" before taking up a known provider's settings.
+  const [carriedAddress, setCarriedAddress] = useState('');
 
   return (
     <Stack gap="md">
@@ -555,7 +559,16 @@ function AccountsTab({ accounts }: { accounts: EmailAccountInfo[] }) {
           {provider && (
             <>
               <PasswordProtectionNotice />
-              <ConnectAccount key={provider} provider={provider} onConnected={close} />
+              <ConnectAccount
+                key={provider}
+                provider={provider}
+                onConnected={close}
+                initialAddress={carriedAddress}
+                onProviderChange={(next, address) => {
+                  setCarriedAddress(address);
+                  setProvider(next);
+                }}
+              />
             </>
           )}
         </Stack>
@@ -602,7 +615,7 @@ function AccountCard({ account }: { account: EmailAccountInfo }) {
           <Stack gap={2}>
             <Text fw={700}>{account.name}</Text>
             <Text size="sm" c="var(--pl-muted)">
-              {account.username} · {t('accounts.usedBy', { count: account.senderCount })}
+              {account.address} · {t('accounts.usedBy', { count: account.senderCount })}
             </Text>
             {account.auth !== 'password' && (
               <Text size="sm" c="var(--pl-muted)">

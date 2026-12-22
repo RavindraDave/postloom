@@ -245,6 +245,7 @@ test('memory stays flat while sending to 5,000 people', async ({ userDataDir }) 
         port,
         security: 'starttls',
         username: address,
+        address,
         password,
         dailyLimit: 10_000,
       });

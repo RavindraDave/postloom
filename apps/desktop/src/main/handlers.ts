@@ -136,7 +136,7 @@ export function createMainServices({
     'accounts:sendTestEmail': async (input) => {
       await assertNotOnDoNotEmailList(
         repos,
-        input.to ?? (await repos.accounts.get(input.id)).username,
+        input.to ?? (await repos.accounts.get(input.id)).address,
       );
       return accounts['accounts:sendTestEmail'](input);
     },

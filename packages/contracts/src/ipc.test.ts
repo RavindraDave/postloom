@@ -59,4 +59,68 @@ describe('ipcContract', () => {
       ipcContract['sends:findPeople'].input.safeParse({ id: 's1', search: '  ' }).success,
     ).toBe(false);
   });
+
+  describe('connecting an account', () => {
+    const create = ipcContract['accounts:create'].input;
+    const account = {
+      name: 'Newsletters',
+      provider: 'sendgrid',
+      host: 'smtp.sendgrid.net',
+      port: 587,
+      security: 'starttls',
+      username: 'apikey',
+      address: 'hello@brightlane.example',
+      password: 'a-key',
+    };
+
+    it('needs the address emails come from, which need not be the sign-in name', () => {
+      expect(create.safeParse(account).success).toBe(true);
+      expect(create.safeParse({ ...account, address: undefined }).success).toBe(false);
+      expect(create.safeParse({ ...account, address: 'apikey' }).success).toBe(false);
+      expect(
+        create.safeParse({ ...account, address: 'a@b.example\r\nBcc: x@y.example' }).success,
+      ).toBe(false);
+    });
+
+    it('still accepts every provider saved by earlier versions, and no unknown one', () => {
+      for (const provider of ['gmail', 'outlook', 'yahoo', 'zoho', 'icloud', 'other']) {
+        expect(create.safeParse({ ...account, provider }).success).toBe(true);
+      }
+      expect(create.safeParse({ ...account, provider: 'made-up' }).success).toBe(false);
+    });
+
+    it('only lets a server name through, whatever was typed for the region', () => {
+      for (const host of ['email-smtp.eu-west-1.amazonaws.com', 'smtp.eu.mailgun.org']) {
+        expect(create.safeParse({ ...account, host }).success).toBe(true);
+      }
+      for (const host of [
+        'evil.example/x',
+        'user@evil.example',
+        'a b',
+        'smtp.example.com:25',
+        '',
+      ]) {
+        expect(create.safeParse({ ...account, host }).success).toBe(false);
+      }
+    });
+
+    it('shows an older account whose sign-in name stood in for its address', () => {
+      const listed = ipcContract['accounts:list'].output.safeParse([
+        {
+          ...account,
+          password: undefined,
+          id: 'a1',
+          address: 'apikey',
+          auth: 'password',
+          hasPassword: true,
+          dailyLimit: null,
+          delayMs: null,
+          lastTestedAt: null,
+          lastTestOk: null,
+          senderCount: 0,
+        },
+      ]);
+      expect(listed.success).toBe(true);
+    });
+  });
 });

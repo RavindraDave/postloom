@@ -52,6 +52,7 @@ async function setUp() {
     port: 587,
     security: 'starttls',
     username: 'office@example.com',
+    address: 'office@example.com',
     password: 'app password',
   });
   const sender = await handlers['senders:create']({

@@ -54,6 +54,22 @@ describe('settings', () => {
 });
 
 describe('email accounts', () => {
+  it('keeps the sending address apart from the sign-in name', async () => {
+    const service = await repos.accounts.create({
+      ...gmail,
+      provider: 'sendgrid',
+      username: 'apikey',
+      address: 'hello@brightlane.example',
+    });
+    expect(service).toMatchObject({ username: 'apikey', address: 'hello@brightlane.example' });
+
+    // Without one, the account sends from its sign-in name.
+    const mailbox = await repos.accounts.create(gmail);
+    expect(mailbox.address).toBe(gmail.username);
+    const moved = await repos.accounts.update(mailbox.id, { address: 'new@brightlane.example' });
+    expect(moved).toMatchObject({ username: gmail.username, address: 'new@brightlane.example' });
+  });
+
   it('creates, updates and lists accounts', async () => {
     const account = await repos.accounts.create(gmail);
     expect(account).toMatchObject({ ...gmail, hasSecret: false, lastTestOk: null });

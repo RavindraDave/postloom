@@ -16,6 +16,7 @@ Postloom is built for people with limited technical knowledge. These terms are u
 | **Wait between emails** | Pause between two emails to avoid limits. | Delay (ms), throttle |
 | **Daily limit** | Maximum emails an Email Account may send per day. | Daily cap, quota |
 | **App password** | A special password some providers (e.g. Gmail) require for apps like Postloom. | - |
+| **Sending service** | A company that sends email for your own domain, such as Brevo or Amazon SES. Its secret is called a **key**. | Relay, ESP, transactional email, API key (except when quoting the service's own name for it) |
 
 ## Wording rules
 

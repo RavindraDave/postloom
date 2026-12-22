@@ -40,8 +40,12 @@ type Timestamps = 'id' | 'createdAt' | 'updatedAt';
 
 export type NewEmailAccount = Omit<
   EmailAccount,
-  Timestamps | 'hasSecret' | 'lastTestedAt' | 'lastTestOk' | 'auth'
-> & { auth?: EmailAccount['auth'] };
+  Timestamps | 'hasSecret' | 'lastTestedAt' | 'lastTestOk' | 'auth' | 'address'
+> & {
+  auth?: EmailAccount['auth'];
+  /** Left out when the account sends from its sign-in name. */
+  address?: string;
+};
 export type EmailAccountChanges = Partial<NewEmailAccount>;
 export type NewSenderProfile = Omit<SenderProfile, Timestamps>;
 export type SenderProfileChanges = Partial<NewSenderProfile>;
@@ -146,6 +150,7 @@ export function createRepositories(db: Kysely<Database>, options: RepositoryOpti
           port: input.port,
           security: input.security,
           username: input.username,
+          address: input.address ?? null,
           secret_ciphertext: null,
           daily_limit: input.dailyLimit,
           delay_ms: input.delayMs,
@@ -168,6 +173,7 @@ export function createRepositories(db: Kysely<Database>, options: RepositoryOpti
           ...(changes.port !== undefined && { port: changes.port }),
           ...(changes.security !== undefined && { security: changes.security }),
           ...(changes.username !== undefined && { username: changes.username }),
+          ...(changes.address !== undefined && { address: changes.address }),
           ...(changes.dailyLimit !== undefined && { daily_limit: changes.dailyLimit }),
           ...(changes.delayMs !== undefined && { delay_ms: changes.delayMs }),
           updated_at: now(),
@@ -727,6 +733,8 @@ function toAccount(row: Selectable<EmailAccountsTable>): EmailAccount {
     port: row.port,
     security: row.security as ConnectionSecurity,
     username: row.username,
+    // Accounts from before the address was kept send from their sign-in name.
+    address: row.address || row.username,
     auth: (row.auth || 'password') as AccountAuth,
     hasSecret: row.secret_ciphertext !== null && row.secret_ciphertext.byteLength > 0,
     dailyLimit: row.daily_limit,

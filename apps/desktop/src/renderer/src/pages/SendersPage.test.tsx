@@ -99,7 +99,13 @@ describe('SendersPage', () => {
 
   it('guides fixing an account whose password stopped working', async () => {
     const broken = { ...sampleAccount, lastTestOk: false };
-    const other = { ...sampleAccount, id: 'a2', name: 'Home mail', username: 'asha@home.example' };
+    const other = {
+      ...sampleAccount,
+      id: 'a2',
+      name: 'Home mail',
+      username: 'asha@home.example',
+      address: 'asha@home.example',
+    };
     // With a second account, accounts get their own tab, flagged when one needs you.
     const api = mockApi({ accounts: { list: vi.fn(() => ok([broken, other])) } });
     renderWithProviders(<SendersPage />);
@@ -121,5 +127,52 @@ describe('SendersPage', () => {
       expect(api.accounts.update).toHaveBeenCalledWith({ id: 'a1', password: 'new pass' });
     });
     expect(await screen.findByText('Office Gmail is working again')).toBeInTheDocument();
+  });
+
+  it('does not pass off its own cautious limit as the provider’s', async () => {
+    mockApi({
+      accounts: { list: vi.fn(() => ok([{ ...sampleAccount, provider: 'yahoo' as const }])) },
+      senders: {
+        list: vi.fn(() =>
+          ok([
+            {
+              ...sampleSender,
+              effective: {
+                delayMs: { value: 2000, source: 'app' as const },
+                dailyLimit: { value: 500, source: 'provider' as const },
+              },
+            },
+          ]),
+        ),
+      },
+    });
+    renderWithProviders(<SendersPage />);
+
+    expect(
+      await screen.findByText('Postloom keeps Yahoo Mail to 500 a day to be safe'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/allows about/)).not.toBeInTheDocument();
+  });
+
+  it('asks for a new key, and sends it only as the key', async () => {
+    const broken = {
+      ...sampleAccount,
+      name: 'Postmark',
+      provider: 'postmark' as const,
+      username: 'key',
+      address: 'hello@brightlane.example',
+      lastTestOk: false,
+    };
+    const api = mockApi({ accounts: { list: vi.fn(() => ok([broken])) } });
+    renderWithProviders(<SendersPage />);
+
+    const card = await screen.findByRole('region', { name: 'Postmark' });
+    // The card shows the address.
+    expect(within(card).getByText(/hello@brightlane\.example/)).toBeInTheDocument();
+    await userEvent.type(within(card).getByLabelText(/New key from Postmark/), 'new-token');
+    await userEvent.click(within(card).getByRole('button', { name: 'Check and save' }));
+    await waitFor(() => {
+      expect(api.accounts.update).toHaveBeenCalledWith({ id: 'a1', password: 'new-token' });
+    });
   });
 });

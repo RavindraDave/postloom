@@ -172,7 +172,7 @@ describe('the "Do not email" list', () => {
 });
 
 describe('test emails and the "Do not email" list', () => {
-  const makeAccount = () =>
+  const makeAccount = (changes: { username?: string } = {}) =>
     call<{ id: string }>('accounts:create', {
       name: 'Office',
       provider: 'other',
@@ -180,8 +180,19 @@ describe('test emails and the "Do not email" list', () => {
       port: 587,
       security: 'starttls',
       username: 'office@example.com',
+      address: 'office@example.com',
       password: 'app password',
+      ...changes,
     });
+
+  it('refuses a test email to yourself by your address, not your sign-in name', async () => {
+    const account = await makeAccount({ username: 'apikey' });
+    await call('suppression:add', { text: 'office@example.com' });
+    await expect(call('accounts:sendTestEmail', { id: account.id })).rejects.toMatchObject({
+      messageKey: 'errors.onDoNotEmailList',
+    });
+    expect(send).not.toHaveBeenCalled();
+  });
 
   it('refuses a test email to someone on the list, and says why', async () => {
     const account = await makeAccount();

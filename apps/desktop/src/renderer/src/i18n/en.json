@@ -250,18 +250,81 @@
       },
       "yahoo": {
         "label": "Yahoo Mail",
-        "hint": "Also AOL",
+        "hint": "@yahoo.com, @ymail.com",
         "appPasswordHelp": "Yahoo needs an app password. Open Account Info → Account Security → Generate app password, choose “Other app”, name it Postloom and paste it here."
       },
       "zoho": {
         "label": "Zoho Mail",
         "hint": "Zoho Workplace",
-        "appPasswordHelp": "Zoho needs an application-specific password. Open My Account → Security → App Passwords, generate one for Postloom and paste it here."
+        "appPasswordHelp": "Zoho needs an application-specific password. Open My Account → Security → App Passwords, generate one for Postloom and paste it here.",
+        "hostsLabel": "Your kind of Zoho account",
+        "hostsHelp": "If Zoho shows a different server name for your account, choose Show server details and type it there.",
+        "hosts": {
+          "personal": "Personal or free",
+          "business": "Paid plan with your own domain"
+        }
       },
       "icloud": {
         "label": "iCloud Mail",
         "hint": "@icloud.com, @me.com",
         "appPasswordHelp": "iCloud needs an app-specific password. Sign in at account.apple.com, open Sign-In and Security → App-Specific Passwords, create one and paste it here."
+      },
+      "aol": {
+        "label": "AOL Mail",
+        "hint": "@aol.com",
+        "appPasswordHelp": "AOL needs an app password, not your normal password. Create one in your AOL account's security settings and paste it here."
+      },
+      "fastmail": {
+        "label": "Fastmail",
+        "hint": "@fastmail.com or your own domain",
+        "appPasswordHelp": "Fastmail needs an app password, not your normal password. Create one in Fastmail's settings and paste it here. Fastmail's Basic plan doesn't allow app passwords."
+      },
+      "gmx": {
+        "label": "GMX",
+        "hint": "@gmx.com, @gmx.net, @gmx.de",
+        "secretHelp": "First switch on POP3 and IMAP access in GMX's email settings: without it GMX won't let apps send. Then enter your GMX password. If you use two-step sign-in, GMX needs an app-specific password instead.",
+        "hostsLabel": "Your GMX address ends in",
+        "hostsHelp": "GMX uses a different server for each.",
+        "hosts": {
+          "com": "@gmx.com",
+          "net": "@gmx.net or @gmx.de"
+        }
+      },
+      "brevo": {
+        "label": "Brevo",
+        "signInNameHelp": "Brevo calls this the “Login”. Copy it from Brevo: it may not be your own email address.",
+        "secretHelp": "Brevo calls this an “SMTP key”. It is not your Brevo password, and Brevo shows it in full only once."
+      },
+      "ses": {
+        "label": "Amazon SES",
+        "signInNameHelp": "Amazon SES calls this the “SMTP user name”.",
+        "secretHelp": "Amazon SES calls this the “SMTP password”. It is not your AWS password or secret access key, and it only works in the region it was made for."
+      },
+      "sendgrid": {
+        "label": "SendGrid",
+        "secretHelp": "SendGrid calls this an “API Key”. It must be allowed to send mail, and SendGrid shows it only once."
+      },
+      "mailgun": {
+        "label": "Mailgun",
+        "signInNameHelp": "Mailgun gives each domain its own sign-in name, which looks like an email address.",
+        "secretHelp": "Mailgun calls this the “SMTP password”. It is not the password you sign in to Mailgun with.",
+        "hosts": {
+          "us": "United States",
+          "eu": "Europe"
+        }
+      },
+      "postmark": {
+        "label": "Postmark",
+        "secretHelp": "Postmark calls this the “Server API Token” (not the Account API token). Sending from other apps must be switched on for that server in Postmark first."
+      },
+      "mailjet": {
+        "label": "Mailjet",
+        "signInNameHelp": "Mailjet calls this the “API Key”.",
+        "secretHelp": "Mailjet calls this the “Secret Key”. It is not your Mailjet password, and Mailjet shows it only once."
+      },
+      "resend": {
+        "label": "Resend",
+        "secretHelp": "Resend calls this an “API Key”."
       },
       "other": {
         "label": "Something else",
@@ -322,7 +385,32 @@
     "fixed": "{{name}} is working again",
     "usedBy": "Used by {{count}} sender",
     "usedBy_other": "Used by {{count}} senders",
-    "server": "{{host}}, port {{port}}"
+    "server": "{{host}}, port {{port}}",
+    "moreProviders": "More providers and sending services",
+    "groupMailboxes": "Email providers",
+    "groupServices": "Sending services",
+    "groupServicesHint": "For people who have their own domain, like you@yourcompany.com.",
+    "serviceNote": "{{provider}} sends emails for your own domain. You need an account with {{provider}}, and your domain must already be set up there. It can't send from a Gmail, Outlook or Yahoo address.",
+    "serviceNext": "Next: your key from {{provider}}",
+    "passwordNext": "Next: your {{provider}} password",
+    "serviceAddressLabel": "The address your emails come from",
+    "serviceAddressHint": "It must be on the domain you set up with {{provider}}.",
+    "keyLabel": "Key from {{provider}}",
+    "keyHint": "The key {{provider}} gives you for sending email.",
+    "keyMissing": "Enter the key first.",
+    "newKeyLabel": "New key from {{provider}}",
+    "keyRefused": "{{provider}} didn't accept the key. Check that you copied all of it and that the key is allowed to send email.",
+    "signInNameFrom": "Sign-in name from {{provider}}",
+    "signInNameHint": "{{provider}} shows it next to the key.",
+    "signInNameMissing": "Enter the sign-in name from {{provider}}.",
+    "serverChoiceLabel": "Where your {{provider}} account is",
+    "serverChoiceHint": "The region you chose when you set up {{provider}}.",
+    "serverChoiceOwn": "Another server",
+    "regionLabel": "Your {{provider}} region",
+    "regionHint": "The region code {{provider}} shows for your account, for example eu-west-1.",
+    "regionInvalid": "Enter the region code, for example eu-west-1. It has only small letters, numbers and dashes.",
+    "looksLike": "This looks like an address from {{provider}}.",
+    "useProvider": "Use {{provider}} settings"
   },
   "senders": {
     "title": "Senders & accounts",
@@ -371,6 +459,7 @@
     "fromApp": "From Settings (for every sender)",
     "limitFromAccount": "Set by the {{account}} account",
     "limitFromProvider": "{{provider}} allows about {{limit}} a day",
+    "limitFromPostloom": "Postloom keeps {{provider}} to {{limit}} a day to be safe",
     "limitFromApp": "From Settings (for every account)",
     "changeDelay": "Change for this sender",
     "useInherited": "Use the account's pace",
