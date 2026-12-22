@@ -43,6 +43,10 @@ function reasonKey(errorCode: string | null): string {
   const code = (errorCode ?? '').split(':')[0] ?? '';
   const known = [
     'rejected',
+    'policy',
+    'mailboxFull',
+    'noSuchPerson',
+    'sandbox',
     'temporary',
     'invalid',
     'template',

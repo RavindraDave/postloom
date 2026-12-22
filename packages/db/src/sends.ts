@@ -3,7 +3,22 @@ import type { Kysely, Selectable } from 'kysely';
 import type { Database, SendRecipientsTable, SendsTable } from './schema';
 
 /** Why a send is paused; shown to the person in plain words. */
-export type PauseReason = 'user' | 'dailyLimit' | 'auth' | 'connection' | 'interrupted' | 'sleep';
+export type PauseReason =
+  | 'user'
+  | 'dailyLimit'
+  | 'auth'
+  | 'connection'
+  | 'interrupted'
+  | 'sleep'
+  // The email provider refused in a way that would stop every email (see @postloom/email, refusals.ts).
+  | 'providerLimit'
+  | 'smtpOff'
+  | 'signInBlocked'
+  | 'senderRefused'
+  | 'sandbox'
+  | 'accountBlocked'
+  | 'ownMailboxFull'
+  | 'refused';
 
 /** Settings fixed when the send starts, so later changes don't affect it. */
 export interface SendSettings {

@@ -29,6 +29,10 @@ const STATUS_WORDS: Record<SendRecipient['status'], string> = {
 
 const REASON_WORDS: Record<string, string> = {
   rejected: 'Their email provider refused it (the address may not exist)',
+  policy: "Refused as spam or against the email provider's rules",
+  mailboxFull: 'Their mailbox is full',
+  noSuchPerson: "The address doesn't exist or can't receive email",
+  sandbox: "The sending service is in test mode and hasn't confirmed this address",
   temporary: 'Their email provider kept saying "try later"',
   invalid: "The email couldn't be made (a line break in an address?)",
   template: "The email couldn't be made from the template",

@@ -245,6 +245,33 @@
         ]
       },
       {
+        "heading": "Sending from apps is switched off",
+        "body": [
+          "Microsoft switches this off for many work and school mailboxes, and for some new Outlook.com accounts. Your password isn't the problem.",
+          "For a work or school account, ask your IT team to turn on “Authenticated SMTP” for your mailbox. For a personal account that can't be changed, connect a different email account."
+        ]
+      },
+      {
+        "heading": "Your provider's own sending limit",
+        "body": [
+          "Every email provider has its own limit on how many emails you can send in a day, separate from the daily limit in Postloom. When the provider says it's reached, Postloom pauses the send. Nobody is marked as failed, and nobody gets an email twice.",
+          "Carry on the next day. To stay under the limit in future, split a long list over several days."
+        ]
+      },
+      {
+        "heading": "A From address your provider won't send from",
+        "body": [
+          "Most providers only send from the address you signed in with. A sending service (such as Amazon SES or SendGrid) only sends from addresses or domains you've confirmed with it.",
+          "A new sending-service account often starts in test mode (a “sandbox”) and only sends to addresses you've confirmed. Ask the service to switch on full sending before a real send."
+        ]
+      },
+      {
+        "heading": "Refused as spam or against the provider's rules",
+        "body": [
+          "Your provider didn't like that email. Use plainer wording, fewer links and smaller attachments. If several are refused in a row, Postloom pauses the send so your account isn't blocked."
+        ]
+      },
+      {
         "heading": "Emails arrive in spam",
         "body": [
           "Send yourself a test first. Avoid all-capital subjects and very large pictures. Sending from your usual address, to people who know you, helps most."

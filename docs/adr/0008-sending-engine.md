@@ -29,6 +29,11 @@ The sending process opens the same SQLite database (WAL mode lets both processes
 - 5xx fails the person at once.
 - A password that stops working pauses the send (nothing was sent, so the person stays in the queue).
 - Three uncertain people in a row pause it, and so does an unreachable server ("circuit breaker").
+- **Refusals Postloom recognises** (`packages/email/src/refusals.ts`, matched on the SMTP status and enhanced code first, on the provider's wording only where the codes don't say enough) are sorted by who they are about. Every one is the server saying no, so nothing was sent:
+  - about the **account** (the provider's own daily limit, sending from apps switched off, a From address it won't send from, a sending service still in test mode, a blocked account, the sender's own full mailbox): the send **pauses** with that person still `pending`. It never fails the rest of the list one by one, and carrying on starts again from that person; (a sending service in test mode is the exception: its reply doesn't say whether it refused the From address or just this person, so the send pauses and that person is marked failed, which keeps one unconfirmed address from stopping the send for good);
+  - "too fast": retried like any 4xx, and if it doesn't clear the send pauses instead of failing the person;
+  - about **one person** (no such address, their mailbox is full, refused as spam or by policy): that person fails at once with that reason and is never retried, even when the reply was a 4xx. Three spam or policy refusals in a row pause the send;
+  - a reply no rule matches is handled exactly as above.
 
 **Limits and control.**
 - The daily limit counts every send from the account (`daily_usage`), per UTC day, and pausing at it is automatic.

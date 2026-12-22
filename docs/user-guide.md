@@ -282,6 +282,9 @@ Sending pauses on its own when:
 
 - you reach your daily limit;
 - your provider stops accepting the password;
+- your provider says you've reached its own sending limit, or refuses to
+  send for your account (nobody is marked as failed; everyone not yet
+  emailed is still waiting);
 - the internet connection drops;
 - the computer goes to sleep.
 
@@ -362,6 +365,23 @@ If you recently changed your password, update it in Senders & accounts.
 Check your internet connection, then the server name and port in
 Senders & accounts. Some workplace networks block outgoing mail. Try from
 another network.
+
+**Sending from apps is switched off.**
+Microsoft switches this off for many work and school mailboxes, and for some
+new Outlook.com accounts. Your password isn't the problem. For a work or
+school account, ask your IT team to turn on "Authenticated SMTP" for your
+mailbox.
+
+**Your provider's own sending limit.**
+Every email provider limits how many emails you can send in a day, separately
+from the daily limit in Postloom. When the provider says it's reached,
+Postloom pauses the send. Carry on the next day: nobody gets an email twice.
+
+**A From address your provider won't send from.**
+Most providers only send from the address you signed in with. A sending
+service only sends from addresses or domains you've confirmed with it, and a
+new account there often starts in test mode (a "sandbox"), which only sends
+to addresses you've confirmed.
 
 **Emails arrive in spam.**
 Send yourself a test first. Avoid all-capital subjects and very large
