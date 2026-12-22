@@ -15,6 +15,10 @@ export interface EngineStore {
   markFailed(recipientId: string, errorCode: string): Promise<unknown>;
   markUncertain(recipientId: string, errorCode: string): Promise<unknown>;
   release(recipientId: string): Promise<unknown>;
+  /** Leaves a person out; nothing was sent to them. */
+  skip(recipientId: string, errorCode: string): Promise<unknown>;
+  /** The given addresses that are on the "Do not email" list now (lower-cased). */
+  doNotEmail(addresses: string[]): Promise<Set<string>>;
   setStatus(
     status: 'sending' | 'paused' | 'stopped' | 'finished',
     reason?: PauseReason,
@@ -59,6 +63,29 @@ export interface EngineOptions {
 }
 
 export const RETRY_DELAYS_MS = [5_000, 30_000];
+/** Why a person was left out: every "To" address is on the "Do not email" list. */
+export const DO_NOT_EMAIL = 'doNotEmail';
+
+interface Addresses {
+  to: string[];
+  cc?: string[] | undefined;
+  bcc?: string[] | undefined;
+}
+
+/**
+ * The addresses still allowed, or null when no "To" address is left. Looked
+ * up in the database each time, never remembered.
+ */
+async function withoutDoNotEmail(
+  store: EngineStore,
+  { to, cc = [], bcc = [] }: Addresses,
+): Promise<{ to: string[]; cc: string[]; bcc: string[] } | null> {
+  const listed = await store.doNotEmail([...to, ...cc, ...bcc]);
+  const allowed = (addresses: string[]) =>
+    listed.size === 0 ? addresses : addresses.filter((a) => !listed.has(a.trim().toLowerCase()));
+  const toAllowed = allowed(to);
+  return toAllowed.length === 0 ? null : { to: toAllowed, cc: allowed(cc), bcc: allowed(bcc) };
+}
 export const CIRCUIT_AFTER = 3;
 
 /**
@@ -70,6 +97,12 @@ export const CIRCUIT_AFTER = 3;
  * - a connection lost part-way marks the person `uncertain`, never retried
  *   automatically;
  * - Pause and Stop take effect between emails, never during one.
+ *
+ * And the rule that keeps a promise not to email someone: the "Do not email"
+ * list is read again just before each email (and each further try), so a
+ * person added while a send is paused, part-way, or before "Retry failed"
+ * gets nothing more. An address on the list is taken off the email; with no
+ * "To" address left, the person is left out.
  */
 export async function runSend(options: EngineOptions): Promise<Outcome> {
   const {
@@ -138,13 +171,20 @@ export async function runSend(options: EngineOptions): Promise<Outcome> {
       if (afterWait) return afterWait;
     }
 
+    const allowed = await withoutDoNotEmail(store, person);
+    if (!allowed) {
+      await store.skip(person.id, DO_NOT_EMAIL);
+      await progress();
+      continue;
+    }
+
     if (!(await store.claim(person.id))) continue;
-    current = { rowNo: person.rowNo, to: person.to.join(', ') };
+    current = { rowNo: person.rowNo, to: allowed.to.join(', ') };
     await progress();
 
     let email: OutgoingEmail;
     try {
-      email = await options.build(person);
+      email = await options.build({ ...person, ...allowed });
     } catch (error) {
       // An attachment gone missing (or similar) is that person's reason; anything else is the template.
       await store.markFailed(person.id, error instanceof BuildError ? error.code : 'template');
@@ -152,6 +192,19 @@ export async function runSend(options: EngineOptions): Promise<Outcome> {
     }
 
     for (let attempt = 1; ; attempt += 1) {
+      if (attempt > 1) {
+        // The wait before another try can be long: the list may have changed.
+        const still = await withoutDoNotEmail(store, {
+          to: email.to,
+          cc: email.cc,
+          bcc: email.bcc,
+        });
+        if (!still) {
+          await store.skip(person.id, DO_NOT_EMAIL);
+          break;
+        }
+        email = { ...email, ...still };
+      }
       const started = now();
       let result: SendResult | null = null;
       let failure: SendFailure | null = null;

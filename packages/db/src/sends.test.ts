@@ -102,6 +102,30 @@ describe('sends', () => {
     expect((await repos.sends.recipients(send.id, 'skipped'))[0]?.errorCode).toBe('doNotEmail');
   });
 
+  it('leaves a person out before or during their turn, never after the email went', async () => {
+    const send = await repos.sends.create(await newSend(3));
+    const [first, second, third] = await repos.sends.recipients(send.id);
+    expect(await repos.sends.skip(first!.id, 'doNotEmail')).toBe(true);
+    await repos.sends.claim(second!.id);
+    expect(await repos.sends.skip(second!.id, 'doNotEmail')).toBe(true);
+    await repos.sends.claim(third!.id);
+    await repos.sends.markSent(third!.id, '<1@test>');
+    expect(await repos.sends.skip(third!.id, 'doNotEmail')).toBe(false);
+    expect(await repos.sends.counts(send.id)).toMatchObject({ skipped: 2, sent: 1 });
+  });
+
+  it('finds people in a send by part of their address', async () => {
+    const send = await repos.sends.create(await newSend(30));
+    const other = await repos.sends.create(await newSend(30));
+    const found = await repos.sends.findPeople(send.id, ' PERSON2 ', 5);
+    expect(found.map((person) => person.rowNo)).toEqual([3, 21, 22, 23, 24]);
+    expect(found.every((person) => person.sendId === send.id)).toBe(true);
+    expect(await repos.sends.findPeople(send.id, 'boss@', 5)).toEqual([]);
+    // "_" and "%" are ordinary characters, not "anything".
+    expect(await repos.sends.findPeople(send.id, 'person_@', 5)).toEqual([]);
+    expect(await repos.sends.findPeople(other.id, 'person30@example.com', 5)).toHaveLength(1);
+  });
+
   it('stores thousands of people in one go', async () => {
     const send = await repos.sends.create(await newSend(2500));
     expect((await repos.sends.counts(send.id)).pending).toBe(2500);

@@ -1,5 +1,5 @@
 import { AppError, type Id, type RecipientStatus, type SendStatus } from '@postloom/core';
-import type { Kysely, Selectable } from 'kysely';
+import { sql, type Kysely, type Selectable } from 'kysely';
 import type { Database, SendRecipientsTable, SendsTable } from './schema';
 
 /** Why a send is paused; shown to the person in plain words. */
@@ -240,6 +240,24 @@ export function createSendRepository(db: Kysely<Database>, now: () => string, ne
       return (await query.execute()).map(toRecipient);
     },
 
+    /** People in a send whose "To" address holds the text (whatever the capitals), in row order. */
+    async findPeople(id: Id, search: string, limit: number): Promise<SendRecipient[]> {
+      // % and _ mean "anything" to LIKE; typed ones must match themselves.
+      const pattern = `%${search
+        .trim()
+        .toLowerCase()
+        .replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+      const rows = await db
+        .selectFrom('send_recipients')
+        .selectAll()
+        .where('send_id', '=', id)
+        .where(sql<boolean>`lower(to_address) LIKE ${pattern} ESCAPE '\\'`)
+        .orderBy('row_no')
+        .limit(limit)
+        .execute();
+      return rows.map(toRecipient);
+    },
+
     /** The next person to email, in spreadsheet order. */
     async nextPending(id: Id): Promise<SendRecipient | null> {
       const row = await db
@@ -279,6 +297,12 @@ export function createSendRepository(db: Kysely<Database>, now: () => string, ne
     /** The server may or may not have taken the email: never resent without asking. */
     markUncertain: (recipientId: Id, errorCode: string) =>
       setRecipient(recipientId, ['sending'], { status: 'uncertain', error_code: errorCode }),
+    /** Leaves a person out before anything reaches the server (e.g. now on the "Do not email" list). */
+    skip: (recipientId: Id, errorCode: string) =>
+      setRecipient(recipientId, ['pending', 'sending'], {
+        status: 'skipped',
+        error_code: errorCode,
+      }),
     /** Puts a person back when the email certainly wasn't sent (e.g. couldn't sign in). */
     release: (recipientId: Id) =>
       setRecipient(recipientId, ['sending'], { status: 'pending', error_code: null }),

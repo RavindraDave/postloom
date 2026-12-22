@@ -264,6 +264,58 @@ describe('"Do not email" list', () => {
     await repos.suppression.remove('Rahul.Mehta@example.com');
     expect(await repos.suppression.has('rahul.mehta@example.com')).toBe(false);
   });
+
+  it('adds many at once and says how many were new', async () => {
+    await repos.suppression.add('asha@example.com', 'Earlier');
+    const many = Array.from({ length: 450 }, (_, i) => `P${String(i)}@Example.com`);
+    expect(await repos.suppression.addMany([...many, 'ASHA@example.com', many[0]!], 'Pasted')).toBe(
+      450,
+    );
+    expect(await repos.suppression.addMany(many, 'Again')).toBe(0);
+    expect(await repos.suppression.count()).toBe(451);
+    // The first reason stays.
+    expect((await repos.suppression.page({ search: 'asha', limit: 5, offset: 0 })).entries).toEqual(
+      [expect.objectContaining({ email: 'asha@example.com', reason: 'Earlier' })],
+    );
+  });
+
+  it('says which of some addresses are on the list, whatever the capitals', async () => {
+    await repos.suppression.addMany(['ben@example.com', 'cara@example.com'], '');
+    expect(
+      await repos.suppression.among(['Ben@Example.com', 'asha@example.com', ' CARA@example.com ']),
+    ).toEqual(new Set(['ben@example.com', 'cara@example.com']));
+    expect(await repos.suppression.among([])).toEqual(new Set());
+  });
+
+  it('shows the list a page at a time, newest first, and searches it', async () => {
+    let tick = 0;
+    const timed = createRepositories(opened.db, {
+      now: () => new Date(Date.UTC(2026, 8, 24, 9, 0, tick++)),
+    });
+    await timed.suppression.add('old@example.com', 'Bounced');
+    await timed.suppression.add('mid_a@example.com', 'Asked not to be emailed');
+    await timed.suppression.add('new@example.org', '');
+
+    const first = await timed.suppression.page({ limit: 2, offset: 0 });
+    expect(first.matching).toBe(3);
+    expect(first.entries.map((entry) => entry.email)).toEqual([
+      'new@example.org',
+      'mid_a@example.com',
+    ]);
+    const second = await timed.suppression.page({ limit: 2, offset: 2 });
+    expect(second.entries.map((entry) => entry.email)).toEqual(['old@example.com']);
+
+    const search = async (text: string) =>
+      (await timed.suppression.page({ search: text, limit: 10, offset: 0 })).entries.map(
+        (entry) => entry.email,
+      );
+    expect(await search('EXAMPLE.ORG')).toEqual(['new@example.org']);
+    expect(await search('bounced')).toEqual(['old@example.com']);
+    // "_" and "%" are ordinary characters here, not "anything".
+    expect(await search('d_a')).toEqual(['mid_a@example.com']);
+    expect(await search('%')).toEqual([]);
+    expect(await search('  ')).toHaveLength(3);
+  });
 });
 
 describe('assets', () => {
