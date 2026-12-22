@@ -31,9 +31,13 @@ export interface BackgroundPorts {
   /** Started by the computer at sign-in (`--background`): no window is opened. */
   startedInBackground: boolean;
   glance(): Promise<ScheduleGlance>;
+  /** Whether emails are going out, or a send is being got ready or finished off. */
   isSending(): boolean;
-  /** Stops every running send after its current email, as Stop does. */
-  stopAll(): void;
+  /**
+   * Stops every running send after its current email, as Stop does, and lets
+   * no other start: for good when `closing`, for a minute when it `mayClose`.
+   */
+  stopAll(why: 'closing' | 'mayClose'): void;
   window: {
     state(): WindowState;
     /** Shows the window, making it first if there is none. */
@@ -125,12 +129,15 @@ export function createBackground(ports: BackgroundPorts) {
   }
 
   async function look(): Promise<void> {
+    // Asked before and after reading: a send may start, or end and be set to
+    // carry on tomorrow, while the schedules are being read.
+    const wasSending = ports.isSending();
     latest = await ports.glance();
     const model = trayModel(latest, (iso) => ports.formatWhen(iso));
     if (model) ports.tray.show(model);
     else ports.tray.remove();
     // Nothing left to wait for: stop lingering, so updates can install.
-    if (keepsAlive(latest) || ports.isSending() || !inBackground) return;
+    if (keepsAlive(latest) || wasSending || ports.isSending() || !inBackground) return;
     const state = ports.window.state();
     // Linux only ever minimises. A window that reads as hidden there (a display
     // without a window manager, or one not shown yet) is still the person's.
@@ -176,10 +183,12 @@ export function createBackground(ports: BackgroundPorts) {
      * started at sign-in and has nothing to wait for: it quits straight away.
      */
     async start(): Promise<boolean> {
+      // The scheduler is already looking: the only send may have just started.
+      const wasSending = ports.isSending();
       latest = await ports.glance();
       if (!ports.startedInBackground) {
         ports.window.open();
-      } else if (!keepsAlive(latest)) {
+      } else if (!keepsAlive(latest) && !wasSending && !ports.isSending()) {
         ports.quit();
         return false;
       } else {
@@ -233,7 +242,7 @@ export function createBackground(ports: BackgroundPorts) {
       if (ports.isSending()) {
         if (ports.ask.quitWhileSending(latest.waiting.length) === 'keep') return false;
         quitConfirmed = true;
-        ports.stopAll();
+        ports.stopAll('closing');
         quitWhenSendsStop(QUIT_WAIT_MS);
         return false;
       }
@@ -243,6 +252,8 @@ export function createBackground(ports: BackgroundPorts) {
         return false;
       }
       quitConfirmed = true;
+      // Nothing scheduled may start between this answer and the end.
+      ports.stopAll('closing');
       return true;
     },
 
@@ -252,7 +263,7 @@ export function createBackground(ports: BackgroundPorts) {
      * the current email, as Stop does.
      */
     sessionMayEnd() {
-      ports.stopAll();
+      ports.stopAll('mayClose');
     },
 
     /**
@@ -262,7 +273,7 @@ export function createBackground(ports: BackgroundPorts) {
      */
     sessionEnds() {
       sessionEnding = true;
-      ports.stopAll();
+      ports.stopAll('closing');
       quitWhenSendsStop(SESSION_END_WAIT_MS);
     },
   };

@@ -28,6 +28,7 @@ function setUp(platform: Platform, options: { startedInBackground?: boolean } = 
     asked: [] as string[],
     quits: 0,
     stops: 0,
+    stoppedFor: [] as string[],
     now: 0,
     timers: [] as (() => void)[],
     /** What Electron does when the last window closes: quit, except on macOS. */
@@ -38,8 +39,9 @@ function setUp(platform: Platform, options: { startedInBackground?: boolean } = 
     startedInBackground: options.startedInBackground ?? false,
     glance: () => Promise.resolve(structuredClone(world.glance)),
     isSending: () => world.sending,
-    stopAll: () => {
+    stopAll: (why) => {
       world.stops += 1;
+      world.stoppedFor.push(why);
     },
     window: {
       state: () => world.window,
@@ -105,7 +107,7 @@ function setUp(platform: Platform, options: { startedInBackground?: boolean } = 
     world.now += ms;
     for (const timer of [...world.timers]) timer();
   };
-  return { world, background, tick };
+  return { world, ports, background, tick };
 }
 
 const ALL: Platform[] = ['win32', 'darwin', 'linux'];
@@ -450,5 +452,47 @@ describe('the session ending (shutdown, sign-out, a Store update)', () => {
     expect(world.timers).toHaveLength(1);
     tick(SESSION_END_WAIT_MS);
     expect(world.quits).toBe(1);
+  });
+});
+
+describe('a send that is starting while Postloom decides whether to stay', () => {
+  it.each(ALL)(
+    '%s: stays when started at sign-in and the only send just began',
+    async (platform) => {
+      const { world, background } = setUp(platform, { startedInBackground: true });
+      world.sending = true;
+      expect(await background.start()).toBe(true);
+      expect(world.quits).toBe(0);
+      // Done, with nothing else scheduled: it leaves, as it would have.
+      world.sending = false;
+      await background.refresh();
+      expect(world.quits + world.closedForReal).toBe(1);
+    },
+  );
+
+  it('stays when a send ends and is set to carry on while the schedules are read', async () => {
+    const { world, ports, background } = setUp('win32');
+    await background.start();
+    world.glance = { waiting: [NINE], missed: 0 };
+    expect(await background.windowClosing()).toBe('stay');
+    // Read too early to see the new time; by the time it is read, sending is over.
+    world.sending = true;
+    ports.glance = () => {
+      world.sending = false;
+      return Promise.resolve({ waiting: [], missed: 0 });
+    };
+    await background.refresh();
+    expect(world.closedForReal).toBe(0);
+  });
+
+  it('lets nothing start once quitting is agreed, and only for now when Windows just asks', async () => {
+    const { world, background } = setUp('win32');
+    world.glance = { waiting: [NINE], missed: 0 };
+    await background.start();
+    background.sessionMayEnd();
+    world.quitAnswer = 'quit';
+    expect(background.beforeQuit()).toBe(true);
+    background.sessionEnds();
+    expect(world.stoppedFor).toEqual(['mayClose', 'closing', 'closing']);
   });
 });

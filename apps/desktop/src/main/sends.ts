@@ -111,6 +111,9 @@ type SendHandlers = Pick<
   | 'sends:heldBecause'
 >;
 
+/** How long a computer that asked to shut down has to do so, before scheduled sends start again. */
+const MAY_CLOSE_MS = 60_000;
+
 /** Sends shown in the recent list. */
 const RECENT_SENDS = 50;
 
@@ -134,6 +137,30 @@ export function createSendService(deps: SendServiceDeps) {
     [...accountOfRunning.values(), ...accountOfStarting.values()].includes(accountId);
   /** Sends paused because the computer went to sleep, to carry on when it wakes. */
   const sleeping = new Set<string>();
+  /**
+   * What was asked of a send while it is still being got ready: the sending
+   * process, which stops and pauses sends, doesn't have it yet. `handOver`
+   * and `hold` act on it, so "Stop" is never lost.
+   */
+  const askedWhileStarting = new Map<string, 'stop' | PauseReason>();
+  /** Asks it of a send being got ready; false when it isn't. "Stop" is never replaced. */
+  const askWhileStarting = (id: string, what: 'stop' | PauseReason): boolean => {
+    if (!accountOfStarting.has(id)) return false;
+    const before = askedWhileStarting.get(id);
+    // Going to sleep changes nothing for a send the person already paused.
+    if (before !== 'stop' && !(what === 'sleep' && before !== undefined)) {
+      askedWhileStarting.set(id, what);
+    }
+    return true;
+  };
+  const doneStarting = (id: string) => {
+    accountOfStarting.delete(id);
+    askedWhileStarting.delete(id);
+  };
+  /** Sends that ended a moment ago, until what comes next for them is saved. */
+  const finishing = new Set<string>();
+  /** Set while Postloom is closing (`now`), or the computer may be shutting down (`maybe`). */
+  let closing: 'no' | 'maybe' | 'now' = 'no';
 
   const runner = deps.createRunner({
     onProgress: (sendId, latest) => {
@@ -142,10 +169,14 @@ export function createSendService(deps: SendServiceDeps) {
     onDone: (sendId, result) => {
       progress.delete(sendId);
       accountOfRunning.delete(sendId);
+      finishing.add(sendId);
       void finished(sendId, result)
         .catch(() => undefined)
-        // The account is free again: a scheduled send waiting for it can start.
-        .then(() => scheduler.check());
+        .then(() => {
+          finishing.delete(sendId);
+          // The account is free again: a scheduled send waiting for it can start.
+          return scheduler.check();
+        });
     },
   });
 
@@ -202,7 +233,8 @@ export function createSendService(deps: SendServiceDeps) {
 
   const summary = async (send: SendRecord): Promise<SendSummary> => {
     const latest = progress.get(send.id);
-    const running = runner.isRunning(send.id);
+    const running =
+      runner.isRunning(send.id) || (accountOfStarting.has(send.id) && send.status === 'sending');
     const counts = await repos.sends.counts(send.id);
     return {
       id: send.id,
@@ -263,15 +295,45 @@ export function createSendService(deps: SendServiceDeps) {
     };
   };
 
-  const launch = (job: SendJob) => {
-    accountOfRunning.set(job.sendId, job.accountId);
-    runner.start(job);
+  /**
+   * Gives a send that is ready to the sending process, unless it was stopped
+   * or paused meanwhile. Asked again after every change it saves, so nothing
+   * asked during one is missed. True when the emails are going out.
+   */
+  const handOver = async (job: SendJob): Promise<boolean> => {
+    const id = job.sendId;
+    const asked = () => askedWhileStarting.get(id);
+    let saved: ReturnType<typeof asked>;
+    while (asked() !== saved) {
+      saved = asked();
+      if (saved === 'stop') await repos.sends.setStatus(id, 'stopped');
+      else if (saved === undefined) await repos.sends.setStatus(id, 'sending');
+      else await repos.sends.setStatus(id, 'paused', saved);
+    }
+    if (saved === undefined) {
+      accountOfRunning.set(id, job.accountId);
+      runner.start(job);
+    } else if (saved === 'sleep') {
+      sleeping.add(id);
+    }
+    doneStarting(id);
+    return saved === undefined;
+  };
+
+  /** Holds a send that can't start by itself, unless the person stopped it. True when held. */
+  const hold = async (id: string, reason: PauseReason): Promise<boolean> => {
+    const stopped = () => askedWhileStarting.get(id) === 'stop';
+    if (!stopped()) await repos.sends.setStatus(id, 'paused', reason);
+    if (!stopped()) return true;
+    await repos.sends.setStatus(id, 'stopped');
+    return false;
   };
 
   /** Starts or carries on a send because a person asked for it now. */
   const begin = async (id: string) => {
     const send = await repos.sends.get(id);
     if (runner.isRunning(id) || accountOfStarting.has(id) || send.status === 'finished') return;
+    if (closing === 'now') throw fail('errors.closing');
     if (accountBusy(send.emailAccountId)) throw fail('errors.sendAccountBusy');
     // Taken before anything else is awaited, so two starts can't both get the account.
     accountOfStarting.set(id, send.emailAccountId);
@@ -279,9 +341,9 @@ export function createSendService(deps: SendServiceDeps) {
       const job = await prepareJob(send);
       // Also ends whatever was scheduled for this send: the person started it instead.
       await repos.sends.setStatus(id, 'sending');
-      launch(job);
+      await handOver(job);
     } finally {
-      accountOfStarting.delete(id);
+      doneStarting(id);
     }
   };
 
@@ -319,7 +381,8 @@ export function createSendService(deps: SendServiceDeps) {
    * before every email.
    */
   const startScheduled = async (send: SendRecord, at: string): Promise<ScheduledStart> => {
-    if (accountBusy(send.emailAccountId)) return 'busy';
+    // While closing it stays scheduled, for when Postloom runs again.
+    if (closing !== 'no' || accountBusy(send.emailAccountId)) return 'busy';
     accountOfStarting.set(send.id, send.emailAccountId);
     try {
       if (!(await repos.sends.claimDue(send.id, at))) return 'gone';
@@ -328,27 +391,28 @@ export function createSendService(deps: SendServiceDeps) {
       try {
         const reasons = await holdReasons(send);
         if (reasons.senderChanged || reasons.attachments.length > 0) {
-          await repos.sends.setStatus(send.id, 'paused', 'changed');
-          deps.notify?.(
-            'Scheduled send on hold',
-            'Something it uses has changed, so nothing was sent. Open Postloom to check it.',
-          );
+          if (await hold(send.id, 'changed')) {
+            deps.notify?.(
+              'Scheduled send on hold',
+              'Something it uses has changed, so nothing was sent. Open Postloom to check it.',
+            );
+          }
           return 'held';
         }
-        launch(await prepareJob(send));
-        return 'started';
+        return (await handOver(await prepareJob(send))) ? 'started' : 'held';
       } catch (error) {
         // It couldn't be got ready (most often: the saved sign-in can't be used).
         const signIn = error instanceof AppError && error.code === 'EMAIL_AUTH_FAILED';
-        await repos.sends.setStatus(send.id, 'paused', signIn ? 'auth' : 'changed');
-        deps.notify?.(
-          'Scheduled send not sent',
-          'Postloom couldn\u2019t start it. Open Postloom to see why and carry on.',
-        );
+        if (await hold(send.id, signIn ? 'auth' : 'changed')) {
+          deps.notify?.(
+            'Scheduled send not sent',
+            'Postloom couldn\u2019t start it. Open Postloom to see why and carry on.',
+          );
+        }
         return 'held';
       }
     } finally {
-      accountOfStarting.delete(send.id);
+      doneStarting(send.id);
     }
   };
 
@@ -529,7 +593,7 @@ export function createSendService(deps: SendServiceDeps) {
     },
 
     'sends:pause': async ({ id }) => {
-      runner.pause(id, 'user');
+      if (!runner.pause(id, 'user')) askWhileStarting(id, 'user');
       return summaryOf(id);
     },
 
@@ -540,7 +604,7 @@ export function createSendService(deps: SendServiceDeps) {
     },
 
     'sends:stop': async ({ id }) => {
-      if (!runner.stop(id)) {
+      if (!runner.stop(id) && !askWhileStarting(id, 'stop')) {
         const send = await repos.sends.get(id);
         if (send.status !== 'finished') await repos.sends.setStatus(id, 'stopped');
       }
@@ -640,7 +704,9 @@ export function createSendService(deps: SendServiceDeps) {
     },
     /** "Cancel" / "Don't send": a send that never started is stopped; a paused one stays paused. */
     async cancel(id: string): Promise<void> {
-      await repos.sends.cancel(id);
+      if (await repos.sends.cancel(id)) return;
+      // It started just before this was asked: the person still doesn't want it sent.
+      if (!askWhileStarting(id, 'stop')) runner.stop(id);
     },
     /** "Send now", also the answer for a missed send: a person is here and asked for it. */
     async sendNow(id: string): Promise<void> {
@@ -687,19 +753,39 @@ export function createSendService(deps: SendServiceDeps) {
         if (reason === 'sleep') sleeping.add(id);
         runner.pause(id, reason);
       }
+      for (const id of accountOfStarting.keys()) askWhileStarting(id, reason);
     },
     /** Carries on with sends paused for sleep. */
     async wake() {
       const ids = [...sleeping];
       sleeping.clear();
+      // Slept and woke while being got ready: those simply go on.
+      for (const [id, asked] of askedWhileStarting) {
+        if (asked === 'sleep') askedWhileStarting.delete(id);
+      }
       for (const id of ids) await begin(id).catch(() => undefined);
       // Sends interrupted by sleep get their accounts back first; then what became due meanwhile.
       await scheduler.check();
     },
-    stopAll() {
+    /**
+     * Stops every send after its current email, and starts no other. When the
+     * computer only asked whether it may shut down (`mayClose`) and then
+     * doesn't, scheduled sends start again after a minute.
+     */
+    stopAll(why: 'closing' | 'mayClose') {
+      if (why === 'closing') {
+        closing = 'now';
+      } else if (closing === 'no') {
+        closing = 'maybe';
+        setTimeout(() => {
+          if (closing === 'maybe') closing = 'no';
+        }, MAY_CLOSE_MS).unref();
+      }
       for (const id of runner.running()) runner.stop(id);
+      for (const id of accountOfStarting.keys()) askWhileStarting(id, 'stop');
     },
-    isSending: () => runner.running().length > 0,
+    /** Whether emails are going out or about to, or a send that ended is still being saved. */
+    isSending: () => runner.running().length + accountOfStarting.size + finishing.size > 0,
   };
 }
 

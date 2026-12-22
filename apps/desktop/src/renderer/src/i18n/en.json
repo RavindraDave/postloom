@@ -156,6 +156,7 @@
     "sendHasProblems": "Something on the Check step must be fixed before sending. Go back and fix it, then try again.",
     "sendNobody": "Nobody on this list will get an email. Put some rows back or choose another list.",
     "onDoNotEmailList": "That address is on your “Do not email” list, so Postloom won't send to it. Send to another address, or take it off the list in Settings.",
+    "closing": "Postloom is closing, so nothing new can start. Open it again to carry on.",
     "sendAccountBusy": "This email account is already sending. Wait for that send to finish (or pause it), then try again.",
     "scheduleTimeInvalid": "That date or time doesn't exist. Pick another one.",
     "scheduleTimePast": "That time has already passed. Pick a time that is still to come.",

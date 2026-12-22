@@ -97,7 +97,8 @@ test('Windows: the switch adds a quoted per-user Run entry, and removes it', asy
     // The program is in one pair of quotes, so a space in its path can't start something else.
     // (Between it and --background stands the app's folder, only when run from the source.)
     expect(entry).toMatch(/REG_SZ\s+"[^"]+\.exe" ("[^"]+" )?--background\s*$/);
-    // And Windows reads it back as this very program, switched on.
+    // And Windows reads it back as this very program, switched on. (Electron lists only
+    // plain arguments there, not switches: --background is checked in the entry itself.)
     const readBack = await app.evaluate(({ app: electronApp }) => ({
       program: process.execPath,
       items: electronApp.getLoginItemSettings().launchItems,
@@ -105,13 +106,9 @@ test('Windows: the switch adds a quoted per-user Run entry, and removes it', asy
     console.warn(`[sign-in start] read back: ${JSON.stringify(readBack)}`);
     expect(
       readBack.items.some(
-        (item) =>
-          item.enabled &&
-          item.path.toLowerCase() === readBack.program.toLowerCase() &&
-          item.args.includes('--background'),
+        (item) => item.enabled && item.path.toLowerCase() === readBack.program.toLowerCase(),
       ),
     ).toBe(true);
-    expect(entry?.trimEnd().endsWith('--background')).toBe(true);
 
     await toggle.click({ force: true });
     await expect(toggle).not.toBeChecked();

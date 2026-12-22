@@ -489,8 +489,8 @@ void app.whenReady().then(async () => {
       };
     },
     isSending: () => services.sends.isSending(),
-    stopAll: () => {
-      services.sends.stopAll();
+    stopAll: (why) => {
+      services.sends.stopAll(why);
     },
     window: {
       state: () => {

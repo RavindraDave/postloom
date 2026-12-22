@@ -666,6 +666,255 @@ describe('one send per email account', () => {
   });
 });
 
+/** Holds every send at the point where it is being got ready, until let go. */
+function holdPreparing() {
+  const read = repos.templates.version.bind(repos.templates);
+  let letGo: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    letGo = resolve;
+  });
+  const version = vi.spyOn(repos.templates, 'version').mockImplementation(async (id) => {
+    await gate;
+    return read(id);
+  });
+  return {
+    reached: () =>
+      vi.waitFor(() => {
+        expect(version).toHaveBeenCalled();
+      }),
+    letGo: () => {
+      version.mockRestore();
+      letGo();
+    },
+  };
+}
+
+describe('while a send is being got ready', () => {
+  /** A send whose time has come, stopped half-way between its claim and its first email. */
+  async function preparing(options: Parameters<typeof scheduled>[0] = {}) {
+    const { id } = await scheduled(options);
+    const hold = holdPreparing();
+    const looked = at(NINE);
+    await hold.reached();
+    return {
+      id,
+      finish: async () => {
+        hold.letGo();
+        await looked;
+        await settle();
+      },
+    };
+  }
+
+  it('counts as sending, so Postloom does not close under it', async () => {
+    const { id, finish } = await preparing();
+    expect(app.services.sends.isSending()).toBe(true);
+    expect(await app.handlers['sends:get']({ id })).toMatchObject({ running: true });
+    await finish();
+    expect(sentTo()).toEqual(PEOPLE);
+    await vi.waitFor(() => {
+      expect(app.services.sends.isSending()).toBe(false);
+    });
+  });
+
+  it('Stop stops it: nothing goes out', async () => {
+    const { id, finish } = await preparing();
+    await app.handlers['sends:stop']({ id });
+    await finish();
+    expect(delivered).toEqual([]);
+    expect(await record(id)).toMatchObject({ status: 'stopped' });
+    expect(app.services.sends.isSending()).toBe(false);
+  });
+
+  it('"Cancel this send" pressed just as it starts stops it too', async () => {
+    const { id, finish } = await preparing();
+    await app.handlers['sends:cancelSchedule']({ id });
+    await finish();
+    expect(delivered).toEqual([]);
+    expect(await record(id)).toMatchObject({ status: 'stopped' });
+  });
+
+  it('Pause pauses it, and it carries on when asked', async () => {
+    const { id, finish } = await preparing();
+    await app.handlers['sends:pause']({ id });
+    await finish();
+    expect(delivered).toEqual([]);
+    expect(await record(id)).toMatchObject({ status: 'paused', pauseReason: 'user' });
+    await app.handlers['sends:resume']({ id });
+    await settle();
+    expect(sentTo()).toEqual(PEOPLE);
+  });
+
+  it('Stop wins over a pause asked for before or after it', async () => {
+    const { id, finish } = await preparing();
+    await app.handlers['sends:pause']({ id });
+    await app.handlers['sends:stop']({ id });
+    app.services.sends.pauseAll('sleep');
+    await finish();
+    expect(await record(id)).toMatchObject({ status: 'stopped' });
+    await app.services.sends.wake();
+    await settle();
+    expect(delivered).toEqual([]);
+  });
+
+  it('the computer going to sleep pauses it, and it carries on after waking', async () => {
+    const { id, finish } = await preparing();
+    app.services.sends.pauseAll('sleep');
+    await finish();
+    expect(delivered).toEqual([]);
+    expect(await record(id)).toMatchObject({ status: 'paused', pauseReason: 'sleep' });
+    await app.services.sends.wake();
+    await settle();
+    expect(sentTo()).toEqual(PEOPLE);
+  });
+
+  it('a short sleep that is over before it is ready changes nothing', async () => {
+    const { finish } = await preparing();
+    app.services.sends.pauseAll('sleep');
+    const woken = app.services.sends.wake();
+    await finish();
+    await woken;
+    await settle();
+    expect(sentTo()).toEqual(PEOPLE);
+  });
+
+  it('a send put on hold stays on hold after a sleep, and Stop beats the hold', async () => {
+    const check = async (during: (id: string) => unknown) => {
+      const { id } = await scheduled();
+      const send = await record(id);
+      const sender = await repos.senders.get(send.senderProfileId);
+      const get = repos.senders.get.bind(repos.senders);
+      let first = true;
+      const changed = vi.spyOn(repos.senders, 'get').mockImplementation(async (senderId) => {
+        if (senderId !== sender.id) return get(senderId);
+        // Once: what it does may look the sender up again.
+        if (first) {
+          first = false;
+          await during(id);
+        }
+        return { ...sender, fromAddress: 'someone.else@example.com' };
+      });
+      await at(NINE);
+      changed.mockRestore();
+      await app.services.sends.wake();
+      await settle();
+      expect(delivered).toEqual([]);
+      nowMs = START;
+      return record(id);
+    };
+    expect(
+      await check(() => {
+        app.services.sends.pauseAll('sleep');
+      }),
+    ).toMatchObject({ status: 'paused', pauseReason: 'changed' });
+    notify.mockReset();
+    expect(await check((id) => app.handlers['sends:stop']({ id }))).toMatchObject({
+      status: 'stopped',
+    });
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('a send started by hand can be stopped while it is got ready, too', async () => {
+    const { id } = await scheduled();
+    const hold = holdPreparing();
+    const started = app.handlers['sends:resume']({ id });
+    await hold.reached();
+    await app.handlers['sends:stop']({ id });
+    hold.letGo();
+    await started;
+    await settle();
+    expect(delivered).toEqual([]);
+    expect(await record(id)).toMatchObject({ status: 'stopped' });
+  });
+});
+
+describe('quitting', () => {
+  it('starts nothing that was waiting for the account once Postloom is closing', async () => {
+    const { sender } = await newAccount();
+    const first = await app.handlers['sends:schedule']({
+      ...(await choices(sender.id, PEOPLE)),
+      when: AT_NINE,
+      carryOn: false,
+    });
+    const second = await app.handlers['sends:schedule']({
+      ...(await choices(sender.id, ['dev@example.com'])),
+      when: AT_NINE,
+      carryOn: false,
+    });
+    // Postloom is told to stop and quit while the first email is on its way.
+    respond = () => {
+      app.services.sends.stopAll('closing');
+      return null;
+    };
+    await at(NINE);
+    await vi.waitFor(() => {
+      expect(app.services.sends.isSending()).toBe(false);
+    });
+    await look();
+    await settle();
+    expect(delivered).toHaveLength(1);
+    const states = [await record(first.id), await record(second.id)];
+    expect(states.map((send) => send.status).sort()).toEqual(['ready', 'stopped']);
+    // The one that never started is still scheduled, for the next time Postloom runs.
+    expect(states.find((send) => send.status === 'ready')?.scheduledFor).not.toBeNull();
+    await expect(app.handlers['sends:resume']({ id: second.id })).rejects.toMatchObject({
+      messageKey: 'errors.closing',
+    });
+  });
+
+  it('a send being got ready does not go out', async () => {
+    const { id } = await scheduled();
+    const hold = holdPreparing();
+    const looked = at(NINE);
+    await hold.reached();
+    app.services.sends.stopAll('closing');
+    hold.letGo();
+    await looked;
+    await settle();
+    expect(delivered).toEqual([]);
+    expect(await record(id)).toMatchObject({ status: 'stopped' });
+  });
+
+  it('when Windows does not shut down after all, scheduled sends start again a minute later', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await scheduled();
+      app.services.sends.stopAll('mayClose');
+      await at(NINE);
+      expect(app.services.sends.isSending()).toBe(false);
+      expect(delivered).toEqual([]);
+      vi.advanceTimersByTime(60_000);
+    } finally {
+      vi.useRealTimers();
+    }
+    await look();
+    await settle();
+    expect(sentTo()).toEqual(PEOPLE);
+  });
+
+  it('counts as sending until carrying on tomorrow is saved', async () => {
+    const { sender, account } = await newAccount();
+    await repos.accounts.update(account.id, { dailyLimit: 1 });
+    const send = await app.handlers['sends:schedule']({
+      ...(await choices(sender.id, PEOPLE)),
+      when: AT_NINE,
+      carryOn: true,
+    });
+    const save = repos.sends.carryOnAt.bind(repos.sends);
+    const seen: boolean[] = [];
+    const spy = vi.spyOn(repos.sends, 'carryOnAt').mockImplementation(async (...args) => {
+      seen.push(app.services.sends.isSending());
+      return save(...args);
+    });
+    await at(NINE);
+    await vi.waitFor(async () => {
+      expect((await record(send.id)).scheduledFor).not.toBeNull();
+    });
+    spy.mockRestore();
+    expect(seen).toEqual([true]);
+  });
+});
+
 describe('exactly once', () => {
   it('starts once however many times the scheduler looks at the same moment', async () => {
     const { id } = await scheduled();
