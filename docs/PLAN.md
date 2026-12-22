@@ -77,6 +77,8 @@ Design for **Asha first**. Priya's needs sit behind "Advanced" and must never co
 - OAuth sign-in for Gmail and Microsoft 365 (no app passwords)
 - Saved contact lists (if chosen, see [Decision D3](#18-open-decisions))
 - Scheduled sends
+  - Design proposed in [ADR 0009](adr/0009-scheduled-sends.md): no system service; Postloom may open at sign-in and wait in the tray; a missed send asks first; a send carries on the next day after the daily limit.
+- Letting AI apps help prepare a send (MCP), never send one: proposed in [ADR 0010](adr/0010-mcp-for-ai-agents.md). Off by default, local only; a person approves every send in Postloom.
 - More languages (Hindi first?)
 - Optional encrypted database
 - Template sharing (export/import `.eatemplate` files)
@@ -384,6 +386,8 @@ Runs in an Electron **utility process**. Design goals: never double-send, never 
 - **Progress events:** throttled to ≤ 4 per second to the UI, with counts, current recipient and ETA.
 - **Background behaviour:** keeps running when the window is minimized; OS notification when done; on quit during a send, a confirm dialog ("Stop after the current email and quit?").
 - **Sleep/wake:** listen for `powerMonitor` suspend/resume; pause on suspend, reconnect on resume.
+- **Scheduled sends (proposed, [ADR 0009](adr/0009-scheduled-sends.md)):** a scheduler in the main process starts a send at its time, or carries one on the day after the daily limit. It starts each schedule at most once, never sends while the computer is asleep or Postloom is closed, and asks before sending anything late. "Do not email", the daily limit, the sender and the attachments are checked again at each start.
+- **Sends prepared by an AI app (proposed, [ADR 0010](adr/0010-mcp-for-ai-agents.md)):** wait as `draft` until a person approves them in Postloom. The approval is tied to a fingerprint of the exact email and people; any change cancels it.
 
 ---
 
@@ -401,6 +405,8 @@ Runs in an Electron **utility process**. Design goals: never double-send, never 
 | Build pipeline | Supply-chain compromise | Pinned deps, lockfile, audits, least-privilege CI, SBOM, provenance |
 
 A fuller STRIDE threat model lives in `docs/security/threat-model.md` and is reviewed each phase.
+
+Two proposed features add to it, each with its own threat section: unattended starts ([ADR 0009](adr/0009-scheduled-sends.md)) and a local connection for AI apps ([ADR 0010](adr/0010-mcp-for-ai-agents.md): web pages and other users calling the local address, prompt injection through spreadsheets, and an AI app trying to send). Their rows join `threat-model.md` when the features ship.
 
 ### 10.2 Electron hardening checklist (all required, verified by tests)
 
@@ -452,6 +458,7 @@ A fuller STRIDE threat model lives in `docs/security/threat-model.md` and is rev
 - **Data retention** controls and **Clear all history** (§8.5); **Delete everything** in Settings (DB, secrets, logs).
 - **Anti-spam guidance:** the app is for sending to people who expect the email. An optional footer block has an unsubscribe line (mailto) and an optional `List-Unsubscribe` header; the suppression list is honoured automatically; a friendly notice about CAN-SPAM / GDPR / India's DPDP Act links to a help article. This is not legal advice, only guidance.
 - A privacy policy page is bundled and in the README.
+- **AI apps (proposed, [ADR 0010](adr/0010-mcp-for-ai-agents.md)):** the one case where what Postloom holds can leave the machine other than by email: a connected AI app may pass on what it reads. Off by default, per app, people's details hidden unless the person allows them; privacy.md gets the wording in the ADR when the feature ships.
 
 ---
 
@@ -512,6 +519,8 @@ A fuller STRIDE threat model lives in `docs/security/threat-model.md` and is rev
 | Windows | NSIS installer (per-user, no admin) + portable zip | Code-signing certificate (OV, or Azure Trusted Signing) **[D4]**. Unsigned builds trigger SmartScreen warnings. |
 | macOS | DMG + ZIP, universal or separate arm64/x64 | Apple Developer ID + **notarization** (hardened runtime, entitlements minimal) **[D4]** |
 | Linux | AppImage + .deb (+ .rpm optional) **[D1]** | GPG-signed checksums |
+
+Opening at sign-in (proposed, [ADR 0009](adr/0009-scheduled-sends.md)) differs per package: a per-user login item for the Windows installer and macOS, an XDG autostart file on Linux, and for the Microsoft Store a `windows.startupTask` declared **off** in the manifest (not electron-builder's `addAutoLaunchExtension`, which is on by default).
 
 ### 14.3 Releases & updates
 - **Channels:** `beta` (opt-in in Settings) and `stable`.
@@ -688,6 +697,10 @@ Estimates assume one developer working with AI assistance; they're rough and get
   - Microsoft Store readiness: the Store refuses package versions that start with 0, so the Store launch is **1.0.0** (owner's decision). The package now carries Postloom's own tiles (`resources/appx`, rendered by `scripts/render-icon.mjs`) instead of electron-builder's sample logos. R2DSolutions is the publisher (installer, copyright, Settings → About). [privacy.md](privacy.md) is the privacy policy the Store requires, and [store/submission.md](store/submission.md) has everything to paste into Partner Center, with 1920 × 1080 screenshots.
 
   Still to do: Store listing and submission (owner's Partner Center account), the beta with 5-10 real users, the screen-reader pass and usability round 3 (owner), and the crash-reporting decision (D7).
+
+- **1.x, proposed (designs only, no code yet):**
+  - Scheduled sends: [ADR 0009](adr/0009-scheduled-sends.md), six PR-sized slices (time rules, data, scheduler, screens, staying open and sign-in start, docs).
+  - AI apps (MCP): [ADR 0010](adr/0010-mcp-for-ai-agents.md), six slices plus an optional stdio relay (approval, settings and listener, read tools, draft tools, prepare, words and release). Slice 1 (prepared sends and approval) is independent of scheduling; either feature can go first.
 
 **Total:** roughly 19-23 weeks to 1.0 stable. Phases 2 and 3 can overlap once Phase 1 is done.
 
