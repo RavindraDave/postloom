@@ -236,6 +236,15 @@
         ]
       },
       {
+        "heading": "Letting people ask to stop",
+        "body": [
+          "A template can end every email with a short line telling people how to stop getting them. Open the template and switch on Tell people how to stop these emails, under A way to stop these emails. You can change the wording; Preview and Send me a test show it exactly as people will get it.",
+          "It works by reply. People answer your email to ask, and the reply comes to you like any other. Postloom doesn't read your mailbox, so it can't take anyone off by itself: when someone asks, add them to the “Do not email” list.",
+          "Some mail programs show their own “Unsubscribe” button on emails like this. Pressing it writes you an email with the subject “Unsubscribe”, to the sender's reply address (or the address the emails come from). Treat it the same way: add them to the list.",
+          "Postloom has no unsubscribe link or one-click unsubscribe, because those need a website that takes the click, and Postloom keeps everything on your computer. If you send through a sending service that has its own unsubscribe feature, you can use that as well."
+        ]
+      },
+      {
         "heading": "Taking someone off",
         "body": [
           "Find them with Search the list and choose Take off the list. Postloom asks first, because from then on it can email them again. Only do this if they're happy to hear from you."

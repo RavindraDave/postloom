@@ -53,6 +53,24 @@ describe('TemplateEditor (Write mode)', () => {
     expect(screen.getByRole('textbox', { name: 'Preview text' })).toBeInTheDocument();
   });
 
+  it('saves the "how to stop these emails" line with the template', async () => {
+    const api = mockApi();
+    renderEditor();
+
+    await userEvent.click(
+      screen.getByRole('switch', { name: /Tell people how to stop these emails/ }),
+    );
+    expect(screen.getByTestId('save-status')).toHaveTextContent('Unsaved changes');
+
+    await waitFor(
+      () => {
+        const saved = vi.mocked(api.templates.save).mock.calls.at(-1)?.[0];
+        expect(saved?.document?.attrs?.unsubscribe?.text).toMatch(/^If you'd rather not get these/);
+      },
+      { timeout: 3000 },
+    );
+  });
+
   it('shows preview text a template already has', () => {
     mockApi();
     renderEditor({

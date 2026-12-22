@@ -345,7 +345,7 @@ Send override → Template → Sender Profile → Email Account → App defaults
 
 ### 8.3 Template designer
 - **Layout:** left panel = blocks and layers; center = canvas (desktop/phone toggle, zoom); right panel = properties of the selected block; top bar = name, subject, sender, **Preview**, **Send test**, **Save**, status ("Saved ✓ 2s ago").
-- **Blocks:** Section/Columns (1-4), Heading, Text (rich text: bold, italic, underline, links, lists, alignment, color), Image (upload, alt text required, link), Button, Divider, Spacer, Table (rows/cols, header, zebra), Logo header, Footer (with address and optional unsubscribe line), Signature, Social icons, Personalization field, Custom HTML (advanced; sanitized).
+- **Blocks:** Section/Columns (1-4), Heading, Text (rich text: bold, italic, underline, links, lists, alignment, color), Image (upload, alt text required, link), Button, Divider, Spacer, Table (rows/cols, header, zebra), Logo header, Footer (with address), an optional last line saying how to ask not to be emailed (a template setting, off by default: see §11), Signature, Social icons, Personalization field, Custom HTML (advanced; sanitized).
 - **Merge fields:** "Insert field ▾" lists the columns from the last-used spreadsheet (or ones declared manually). Fields appear as chips in text; fallback value is supported (`{{ FirstName | default: "there" }}`). Unknown fields are highlighted.
 - **Conditional blocks:** "Show this block only if [field] [is not empty / equals …]". Compiles to a Liquid `{% if %}`.
 - **Preview:** desktop / phone / dark-mode simulation, and **preview with real data** by stepping through spreadsheet rows. Rendered in a sandboxed iframe with no scripts.
@@ -379,7 +379,7 @@ Runs in an Electron **utility process**. Design goals: never double-send, never 
 - **Throttling:** per-account token bucket (delay from resolved settings) plus `daily_usage` enforcement across all sends (rolling per-day count). Reaching the cap auto-pauses with a clear message and a "continue tomorrow" option.
 - **Retries:** only for transient failures (network errors, timeouts, SMTP 4xx such as 421/450/451/452), with exponential backoff and jitter, max 3 attempts. Permanent failures (5xx: bad address, rejected) fail immediately with a friendly reason. A circuit breaker pauses the send after N consecutive connection or auth failures ("Your email account stopped accepting logins. Check your password.").
 - **Connection reuse:** pooled SMTP connection per account; reconnect on drop.
-- **Message building:** Liquid render (escaped) → MJML compile (cached per template version) → inline CID images → attachments → plain-text part → headers (Message-ID, Date, optional `List-Unsubscribe`). Line breaks are rejected in any header value coming from data.
+- **Message building:** Liquid render (escaped) → MJML compile (cached per template version) → inline CID images → attachments → plain-text part → headers (Message-ID, Date, optional `List-Unsubscribe: <mailto:…?subject=Unsubscribe>` to the sender's reply-to or From address, percent-encoded, never built from a person's details, and never with `List-Unsubscribe-Post`). Line breaks are rejected in any header value coming from data.
 - **Pause/Stop semantics:** Pause takes effect after the in-flight email; Stop does the same and marks the send `stopped` (resumable).
 - **Progress events:** throttled to ≤ 4 per second to the UI, with counts, current recipient and ETA.
 - **Background behaviour:** keeps running when the window is minimized; OS notification when done; on quit during a send, a confirm dialog ("Stop after the current email and quit?").
@@ -450,7 +450,7 @@ A fuller STRIDE threat model lives in `docs/security/threat-model.md` and is rev
 - **Local-first:** no data leaves the machine except the emails the user sends and (opt-in) crash reports.
 - **No telemetry by default.** Crash reporting (e.g. Sentry) is **opt-in**, with PII scrubbing and no email content or addresses.
 - **Data retention** controls and **Clear all history** (§8.5); **Delete everything** in Settings (DB, secrets, logs).
-- **Anti-spam guidance:** the app is for sending to people who expect the email. An optional footer block has an unsubscribe line (mailto) and an optional `List-Unsubscribe` header; the suppression list is honoured automatically; a friendly notice about CAN-SPAM / GDPR / India's DPDP Act links to a help article. This is not legal advice, only guidance.
+- **Anti-spam guidance:** the app is for sending to people who expect the email. A template can end every email with a line saying how to ask not to be emailed (off by default, editable wording), which also adds a `List-Unsubscribe` mailto header. Stopping is by reply: Postloom reads no mailbox, so the person sending adds whoever asks to the "Do not email" list. There is no unsubscribe link and no one-click unsubscribe (RFC 8058), because both need a hosted address, which conflicts with local-first (decision D-C); the suppression list is honoured automatically; a friendly notice about CAN-SPAM / GDPR / India's DPDP Act links to a help article. This is not legal advice, only guidance.
 - A privacy policy page is bundled and in the README.
 
 ---
@@ -688,6 +688,8 @@ Estimates assume one developer working with AI assistance; they're rough and get
   - Microsoft Store readiness: the Store refuses package versions that start with 0, so the Store launch is **1.0.0** (owner's decision). The package now carries Postloom's own tiles (`resources/appx`, rendered by `scripts/render-icon.mjs`) instead of electron-builder's sample logos. R2DSolutions is the publisher (installer, copyright, Settings → About). [privacy.md](privacy.md) is the privacy policy the Store requires, and [store/submission.md](store/submission.md) has everything to paste into Partner Center, with 1920 × 1080 screenshots.
 
   - "Do not email" list management (next-phase item M2): Settings → "Do not email" list opens a page to add one address or paste many, search, page through and take people off after a confirmation; a send's results offer "Don't email again" and a search for anyone in that send. The sending engine now reads the list again just before every email and every further try, so someone added while a send is paused, part-way through, or before "Try the failed ones again" / "Send them again" gets nothing more; an address on the list is taken off an email that also goes to others. Test emails to a listed address are refused. No migration.
+
+  - Unsubscribe basics (next-phase item M5, reply-based): a template setting, stored in the template's document (no migration), adds a plain last line to the HTML and plain-text parts and a `List-Unsubscribe` mailto header to the sender's reply-to or From address. Preview, test email and real send build it the same way, over SMTP and the Gmail API alike.
 
   Still to do: Store listing and submission (owner's Partner Center account), the beta with 5-10 real users, the screen-reader pass and usability round 3 (owner), and the crash-reporting decision (D7).
 

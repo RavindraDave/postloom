@@ -342,6 +342,33 @@ What happens when you send:
 The list is kept on this computer. It's included in backups and stays when
 you clear History. Reports and diagnostics never include it.
 
+### Letting people ask to stop
+
+A template can end every email with a short line telling people how to stop
+getting them. It's off until you turn it on.
+
+1. Open the template.
+2. Under **A way to stop these emails**, switch on **Tell people how to stop
+   these emails**.
+3. Change the wording if you like. **Preview** and **Send me a test** show
+   the line exactly as people will get it.
+
+![The "stop these emails" setting in a template](images/unsubscribe-light.png)
+
+It works by reply:
+
+- People answer your email to ask. The reply comes to you like any other.
+- Postloom doesn't read your mailbox, so it can't take anyone off by itself.
+  When someone asks, add them to your "Do not email" list.
+- Some mail programs show their own "Unsubscribe" button. Pressing it writes
+  you an email with the subject "Unsubscribe", to the sender's reply address
+  (or the address the emails come from). Add those people to the list too.
+
+Postloom has no unsubscribe link and no one-click unsubscribe. Those need a
+website that takes the click, and Postloom keeps everything on your computer.
+If you send through a sending service with its own unsubscribe feature, you
+can use that as well.
+
 ## 7. History and reports
 
 **History** lists every send. Open one to see who got an email, who didn't,

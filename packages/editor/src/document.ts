@@ -304,6 +304,10 @@ export const documentLayoutSchema = z.enum(['letter', 'card']);
 
 export const textSizeSchema = z.enum(['small', 'normal', 'large']);
 
+/** The longest "how to stop these emails" line. */
+export const MAX_UNSUBSCRIBE_TEXT = 300;
+const unsubscribeTextSchema = z.string().trim().min(1).max(MAX_UNSUBSCRIBE_TEXT);
+
 /**
  * A template's own look. Anything left out comes from the sender's brand
  * look, then Postloom's default.
@@ -325,6 +329,13 @@ export const templateLookSchema = z.object({
    * the subject: plain text, with a personal detail written `{{First Name}}`.
    */
   previewText: z.string().max(200).optional(),
+  /**
+   * When set, every email from this template ends with this line telling
+   * people how to ask not to be emailed, and carries a `List-Unsubscribe`
+   * header to the sender's reply address. Plain words only: no personal
+   * details, no formatting.
+   */
+  unsubscribe: z.object({ text: unsubscribeTextSchema }).optional(),
   /** How each personal detail is shown (dates, amounts), in the subject and the letter. */
   detailFormats: z
     .record(fieldNameSchema, detailFormatSchema)
@@ -352,6 +363,15 @@ export type WriteDocument = z.infer<typeof writeDocumentSchema>;
 export type DocumentLayout = z.infer<typeof documentLayoutSchema>;
 export type TextSize = z.infer<typeof textSizeSchema>;
 export type TemplateLook = z.infer<typeof templateLookSchema>;
+
+/**
+ * The "how to stop these emails" line a template adds to every email, on one
+ * line; null when the template doesn't add one.
+ */
+export function unsubscribeLine(doc: WriteDocument): string | null {
+  const text = doc.attrs?.unsubscribe?.text.replace(/\s+/g, ' ').trim();
+  return text ? text : null;
+}
 
 /** The document's layout; a letter unless it asks for a card. */
 export function documentLayout(doc: WriteDocument): DocumentLayout {

@@ -12,7 +12,7 @@ import type { Progress, SendJob } from '@postloom/sending';
 import { loadSmtpConfig, type AccountDeps } from './accounts';
 import { inlineImagesFor, senderBrand } from './brand';
 import { doNotEmailState } from './do-not-email';
-import { readDocument } from './documents';
+import { readDocument, unsubscribeAddress } from './documents';
 import type { IpcHandlers } from './ipc-router';
 import { appSendingDefaults } from './preferences';
 import type { ListService } from './recipients';
@@ -138,6 +138,7 @@ export function createSendService(deps: SendServiceDeps) {
       smtp: await loadSmtpConfig(account, deps),
       from: { name: sender.fromName, address: sender.fromAddress },
       replyTo: sender.replyTo ?? undefined,
+      unsubscribeTo: unsubscribeAddress(document, sender),
       template: {
         html,
         subject: version.subject,

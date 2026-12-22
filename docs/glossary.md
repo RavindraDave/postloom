@@ -13,6 +13,7 @@ Postloom is built for people with limited technical knowledge. These terms are u
 | **Send** | One run of sending a template to a list of recipients. [`Send`] | Campaign, batch, job |
 | **Test email** | A single copy sent to yourself to check how it looks. | Dry run, test send |
 | **Do not email list** | Addresses Postloom will never send to. [`SuppressionList`] | Suppression list, blocklist |
+| **"Stop these emails" line** | An optional last line in a template telling people how to ask not to be emailed. They ask by replying; the person sending then adds them to the Do not email list. [`unsubscribe`] | Unsubscribe link, opt-out link, one-click unsubscribe (Postloom has none) |
 | **Wait between emails** | Pause between two emails to avoid limits. | Delay (ms), throttle |
 | **Daily limit** | Maximum emails an Email Account may send per day. | Daily cap, quota |
 | **App password** | A special password some providers (e.g. Gmail) require for apps like Postloom. | - |
