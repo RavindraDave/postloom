@@ -251,6 +251,29 @@ describe('sending', () => {
     expect(delivered).toHaveLength(2);
   });
 
+  it('works the daily limit out afresh each time a send carries on', async () => {
+    const { account, input } = await setUp(60_000);
+    const started = await handlers['sends:start'](input);
+    await until(started.id, (s) => s.counts.sent === 1);
+    await handlers['sends:pause']({ id: started.id });
+    await until(started.id, (s) => s.status === 'paused' && !s.running);
+
+    // The account's limit is lowered to what has already gone out today.
+    await handlers['accounts:update']({ id: account.id, dailyLimit: 1 });
+    await handlers['sends:resume']({ id: started.id });
+    const held = await until(started.id, (s) => s.pauseReason === 'dailyLimit' && !s.running);
+    expect(held.counts).toMatchObject({ sent: 1, pending: 2 });
+    expect(delivered).toHaveLength(1);
+
+    // Raised on the account, as the pause message says: the same send carries on.
+    await handlers['accounts:update']({ id: account.id, dailyLimit: 2 });
+    await handlers['sends:resume']({ id: started.id });
+    await until(started.id, (s) => s.counts.sent === 2);
+    await handlers['sends:stop']({ id: started.id });
+    await until(started.id, (s) => s.status === 'stopped' && !s.running);
+    expect(delivered).toHaveLength(2);
+  });
+
   it('retries failed people when asked', async () => {
     const { input } = await setUp();
     respond = (email) =>

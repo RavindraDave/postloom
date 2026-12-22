@@ -57,12 +57,19 @@ describe('SendProgressPage', () => {
 
   it.each([
     ['dailyLimit', 'reached its daily limit'],
-    ['auth', 'stopped accepting the password'],
+    ['auth', 'stopped accepting the password or key'],
     ['connection', "couldn't reach your email provider"],
     ['user', 'Nothing more is sent until you carry on'],
   ] as const)('explains a pause for %s, with a way to carry on', async (reason, text) => {
     const api = renderProgress(paused(reason));
     expect(await screen.findByRole('status')).toHaveTextContent(new RegExp(text));
+    // What is put right on the account leads there; the rest has nowhere to send the person.
+    const toAccounts = screen.queryByRole('link', { name: 'Open Senders & accounts' });
+    if (reason === 'dailyLimit' || reason === 'auth') {
+      expect(toAccounts).toHaveAttribute('href', '/senders');
+    } else {
+      expect(toAccounts).not.toBeInTheDocument();
+    }
     await userEvent.click(screen.getByRole('button', { name: 'Carry on sending' }));
     await waitFor(() => {
       expect(api.sends.resume).toHaveBeenCalledWith({ id: 'send1' });

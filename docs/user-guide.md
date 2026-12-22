@@ -82,6 +82,13 @@ Postloom, not your normal one, and you can remove it at any time.
   outgoing mail server (SMTP) name, port and security setting from your
   provider, plus the username and password.
 
+**Changing an account later.** In **Senders & accounts**, choose **Edit** on
+the account to change its name, the address it sends from, its daily limit,
+the wait between emails, or its server details. Postloom signs in again before
+saving anything that affects signing in. If you change the server, enter the
+password or key again: a saved one is never sent to a different server.
+Accounts signed in with Google or Microsoft keep their address and server.
+
 Postloom checks that the account can send before saving it. On a Mac, the first time
 it saves or uses a password your Mac asks to let Postloom use "Postloom Safe
 Storage": enter your Mac password and choose **Always Allow**. It asks once
@@ -300,6 +307,11 @@ Sending pauses on its own when:
 
 The page says why it paused, and **Carry on sending** continues where it
 stopped.
+
+If it paused at the daily limit and your account allows more, open **Senders &
+accounts**, choose **Edit** on the account and change **Most emails a day from
+this account**, then carry on. Going above your provider's usual figure asks
+you to confirm first: sending more than your account allows can get it locked.
 
 If the connection drops while an email is going out, Postloom can't tell
 whether your provider received it. Rather than risk sending it twice, it asks

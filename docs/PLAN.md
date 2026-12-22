@@ -167,7 +167,7 @@ Stepper: **1. Recipients → 2. Template & Sender → 3. Check → 4. Send**
 Grid of cards with thumbnails, search and categories, and a "New from gallery". Opening a card shows the designer (§8.3).
 
 ### 5.5 Senders & Accounts
-Two tabs: **Email Accounts** (connection, limits, status and "last tested") and **Senders** (identity, signature, brand kit, linked account). Each item has an edit drawer and a "Used by N templates" indicator. Deleting something that's in use explains the impact and offers to reassign.
+Two tabs: **Email Accounts** (connection, limits, status and "last tested") and **Senders** (identity, signature, brand kit, linked account). Each item can be edited (an account in an Edit dialog: name, sending address, daily limit, wait between emails, and server details unless it is signed in with Google or Microsoft) and has a "Used by N templates" indicator. Deleting something that's in use explains the impact and offers to reassign.
 
 ### 5.6 History
 List of sends (date, template, sender, counts, status). Detail view: per-recipient table with filter, search and error reasons in plain language. Buttons: Export CSV, Retry failed, Duplicate as new send.
@@ -311,7 +311,7 @@ Send override → Template → Sender Profile → Email Account → App defaults
 | Setting | App | Account | Sender | Template | Send |
 |---|:-:|:-:|:-:|:-:|:-:|
 | Delay between emails | ✓ | ✓ | ✓ | | ✓ |
-| Daily limit | ✓ | ✓ (hard cap) | | | |
+| Daily limit | ✓ | ✓ (replaces the app default; above the provider's figure only once confirmed) | | | |
 | Sender profile | | | | ✓ (default) | ✓ |
 | From name / reply-to / CC / BCC | | | ✓ | | ✓ |
 | Signature / brand kit | | | ✓ | ✓ (override) | |
@@ -320,7 +320,7 @@ Send override → Template → Sender Profile → Email Account → App defaults
 
 - Implemented as one pure function in `core`: `resolveSettings(layers) → { value, source }` for each key. Property-based tests cover it.
 - The UI's `InheritedField` component shows the value and its source and has an override toggle.
-- A **daily limit** is a hard ceiling: the stricter of the account cap and the provider's known limit always wins, and overrides can only go lower.
+- A **daily limit** is a safety ceiling, worked out in one place ([ADR 0011](adr/0011-account-daily-limit.md)): the account's own limit if it has one, otherwise the app default; and never more than the provider preset's figure unless the account has its own limit and the person confirmed going above that figure. The confirmation names the figure, is checked and recorded by the main process, and a send reads the limit each time it starts or carries on.
 
 ### 7.3 Migrations & data safety
 

@@ -10,6 +10,7 @@ import {
 import { compileMjml } from '@postloom/email';
 import type { Progress, SendJob } from '@postloom/sending';
 import { loadSmtpConfig, type AccountDeps } from './accounts';
+import { accountDailyLimit } from './limits';
 import { inlineImagesFor, senderBrand } from './brand';
 import { doNotEmailState } from './do-not-email';
 import { readDocument, unsubscribeAddress } from './documents';
@@ -147,7 +148,9 @@ export function createSendService(deps: SendServiceDeps) {
       },
       inlineImages: await inlineImagesFor(repos, assetIds),
       delayMs: send.settings.delayMs,
-      dailyLimit: send.settings.dailyLimit,
+      // Worked out afresh each time a send starts or carries on, so a limit
+      // changed in Senders & accounts applies to a paused send too (ADR 0011).
+      dailyLimit: (await accountDailyLimit(repos, account)).value,
     };
   };
 

@@ -1,10 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import {
-  AppError,
-  MAX_ATTACHMENT_BYTES,
-  PROVIDER_PRESETS,
-  resolveDailyLimitWithSource,
-} from '@postloom/core';
+import { AppError, MAX_ATTACHMENT_BYTES } from '@postloom/core';
 import type { Repositories } from '@postloom/db';
 import { templateFields } from '@postloom/editor';
 import {
@@ -27,7 +22,7 @@ import {
   type FileSystem,
 } from './attachment-files';
 import { readDocument } from './documents';
-import { appSendingDefaults } from './preferences';
+import { accountDailyLimit } from './limits';
 import type { IpcHandlers } from './ipc-router';
 
 export interface RecipientDeps {
@@ -130,11 +125,7 @@ export function createListService({
     const recipients = recipientsFor(input);
     const sender = await repos.senders.get(input.senderId);
     const account = await repos.accounts.get(sender.emailAccountId);
-    const dailyLimit = resolveDailyLimitWithSource({
-      appDefault: (await appSendingDefaults(repos)).dailyLimit,
-      accountLimit: account.dailyLimit ?? undefined,
-      providerLimit: PROVIDER_PRESETS[account.provider].dailyLimit ?? undefined,
-    }).value;
+    const dailyLimit = (await accountDailyLimit(repos, account)).value;
     const remainingToday = Math.max(
       0,
       dailyLimit - (await repos.usage.sentOn(account.id, todayUtc())),
