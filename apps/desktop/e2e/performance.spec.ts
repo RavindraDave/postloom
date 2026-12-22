@@ -215,7 +215,10 @@ test('reads a 10,000-row spreadsheet quickly, and the screen stays responsive', 
 test('memory stays flat while sending to 5,000 people', async ({ userDataDir }) => {
   const address = 'asha@example.com';
   const password = 'abcd efgh ijkl mnop';
-  const mail = await startTestMailServer({ username: address, password });
+  // The budget was measured at about 20 emails a second. With no delay, a server
+  // on the same machine takes them about 7 times faster than that, so garbage
+  // piles up between collections and the test measures speed, not leaks.
+  const mail = await startTestMailServer({ username: address, password }, { acceptDelayMs: 48 });
   const caFile = join(userDataDir, 'test-ca.pem');
   writeFileSync(caFile, mail.caPem);
   const listFile = join(userDataDir, 'five-thousand.csv');
