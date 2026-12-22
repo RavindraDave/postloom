@@ -191,6 +191,41 @@ describe('accounts that sign in with Google or Microsoft', () => {
     ).rejects.toMatchObject({ messageKey: 'errors.signInOtherAddress' });
   });
 
+  it('lets a signed-in account be renamed and limited, but not pointed elsewhere', async () => {
+    const { handlers, verify } = setUp();
+    const account = await handlers['accounts:signIn']({ provider: 'microsoft' });
+    verify.mockClear();
+
+    const edited = await handlers['accounts:update']({
+      id: account.id,
+      name: 'Work',
+      dailyLimit: 100,
+      delayMs: 3000,
+    });
+    expect(edited).toMatchObject({ name: 'Work', dailyLimit: 100, delayMs: 3000 });
+
+    for (const change of [
+      { host: 'smtp.elsewhere.example' },
+      { host: 'smtp.elsewhere.example', password: 'typed' },
+      { username: 'someone@else.example' },
+      { address: 'someone@else.example' },
+      { password: 'a password' },
+      { port: 465 },
+    ]) {
+      await expect(
+        handlers['accounts:update']({ id: account.id, ...change }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN', messageKey: 'errors.accountSignedInDetails' });
+    }
+    // The sign-in token was never offered to any server on the way.
+    expect(verify).not.toHaveBeenCalled();
+    expect(await repos.accounts.get(account.id)).toMatchObject({
+      host: 'smtp-mail.outlook.com',
+      username: 'asha@outlook.example',
+      address: 'asha@outlook.example',
+      auth: 'microsoft',
+    });
+  });
+
   it('sends Google accounts through the Gmail API with a fresh token', async () => {
     const { handlers, tokens, oauth, vault } = setUp();
     const saved = await handlers['accounts:signIn']({ provider: 'google' });

@@ -104,6 +104,13 @@
         "body": [
           "Postloom only connects over an encrypted connection (port 465, or 587 with STARTTLS) and checks the server's certificate. If your provider only offers an unencrypted connection, Postloom won't use it: your password would travel in plain view."
         ]
+      },
+      {
+        "heading": "Changing an account later",
+        "body": [
+          "In Senders & accounts, choose Edit on the account. You can change its name, the address it sends from, its daily limit, the wait between emails and its server details.",
+          "Postloom signs in again before saving anything that affects signing in. If you change the server, enter the password or key again: a saved one is never sent to a different server. Accounts signed in with Google or Microsoft keep their address and server."
+        ]
       }
     ]
   },
@@ -178,7 +185,15 @@
       {
         "heading": "Automatic pauses",
         "body": [
-          "Sending pauses on its own at your daily limit, if your provider stops accepting the password, if the internet connection drops, or when the computer goes to sleep. The progress page says why, and Carry on sending continues where it stopped."
+          "Sending pauses on its own at your daily limit, if your provider stops accepting the password or key, if the internet connection drops, or when the computer goes to sleep. The progress page says why, and Carry on sending continues where it stopped."
+        ]
+      },
+      {
+        "heading": "Changing the daily limit",
+        "body": [
+          "Each account sends up to the daily limit from Settings, and never more than its provider usually allows. To change it for one account, open Senders & accounts, choose Edit on the account and set Most emails a day from this account.",
+          "If you ask for more than the provider's usual figure, Postloom shows that figure and asks you to confirm. Only go higher if you know your account allows it, for example on a work plan: sending more than your account allows can get it locked for a while.",
+          "A send that paused at the limit uses the new limit when you choose Carry on sending."
         ]
       },
       {
@@ -242,6 +257,15 @@
         "heading": "What happens when you send",
         "body": [
           "On the Check step, Postloom tells you how many people on your list of recipients are on the “Do not email” list and leaves them out. It looks again just before each email goes, so someone you add while a send is paused or half-way gets nothing more, and Carry on sending and Try the failed ones again skip them too. If a row has several addresses, only the ones on the list are taken off that email. A test email to an address on the list is refused."
+        ]
+      },
+      {
+        "heading": "Letting people ask to stop",
+        "body": [
+          "A template can end every email with a short line telling people how to stop getting them. Open the template and switch on Tell people how to stop these emails, under A way to stop these emails. You can change the wording; Preview and Send me a test show it exactly as people will get it.",
+          "It works by reply. People answer your email to ask, and the reply comes to you like any other. Postloom doesn't read your mailbox, so it can't take anyone off by itself: when someone asks, add them to the “Do not email” list.",
+          "Some mail programs show their own “Unsubscribe” button on emails like this. Pressing it writes you an email with the subject “Unsubscribe”, to the sender's reply address (or the address the emails come from). Treat it the same way: add them to the list.",
+          "Postloom has no unsubscribe link or one-click unsubscribe, because those need a website that takes the click, and Postloom keeps everything on your computer. If you send through a sending service that has its own unsubscribe feature, you can use that as well."
         ]
       },
       {

@@ -82,6 +82,13 @@ Postloom, not your normal one, and you can remove it at any time.
   outgoing mail server (SMTP) name, port and security setting from your
   provider, plus the username and password.
 
+**Changing an account later.** In **Senders & accounts**, choose **Edit** on
+the account to change its name, the address it sends from, its daily limit,
+the wait between emails, or its server details. Postloom signs in again before
+saving anything that affects signing in. If you change the server, enter the
+password or key again: a saved one is never sent to a different server.
+Accounts signed in with Google or Microsoft keep their address and server.
+
 Postloom checks that the account can send before saving it. On a Mac, the first time
 it saves or uses a password your Mac asks to let Postloom use "Postloom Safe
 Storage": enter your Mac password and choose **Always Allow**. It asks once
@@ -301,6 +308,11 @@ Sending pauses on its own when:
 The page says why it paused, and **Carry on sending** continues where it
 stopped.
 
+If it paused at the daily limit and your account allows more, open **Senders &
+accounts**, choose **Edit** on the account and change **Most emails a day from
+this account**, then carry on. Going above your provider's usual figure asks
+you to confirm first: sending more than your account allows can get it locked.
+
 If the connection drops while an email is going out, Postloom can't tell
 whether your provider received it. Rather than risk sending it twice, it asks
 you whether to **Send them again** or **Skip them**. Check your Sent folder if
@@ -354,6 +366,33 @@ What happens when you send:
 
 The list is kept on this computer. It's included in backups and stays when
 you clear History. Reports and diagnostics never include it.
+
+### Letting people ask to stop
+
+A template can end every email with a short line telling people how to stop
+getting them. It's off until you turn it on.
+
+1. Open the template.
+2. Under **A way to stop these emails**, switch on **Tell people how to stop
+   these emails**.
+3. Change the wording if you like. **Preview** and **Send me a test** show
+   the line exactly as people will get it.
+
+![The "stop these emails" setting in a template](images/unsubscribe-light.png)
+
+It works by reply:
+
+- People answer your email to ask. The reply comes to you like any other.
+- Postloom doesn't read your mailbox, so it can't take anyone off by itself.
+  When someone asks, add them to your "Do not email" list.
+- Some mail programs show their own "Unsubscribe" button. Pressing it writes
+  you an email with the subject "Unsubscribe", to the sender's reply address
+  (or the address the emails come from). Add those people to the list too.
+
+Postloom has no unsubscribe link and no one-click unsubscribe. Those need a
+website that takes the click, and Postloom keeps everything on your computer.
+If you send through a sending service with its own unsubscribe feature, you
+can use that as well.
 
 ## 7. History and reports
 

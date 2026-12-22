@@ -59,6 +59,7 @@ import {
 import { EmailPreview, type PreviewDevice } from '../components/EmailPreview';
 import { ChecklistPanel } from './ChecklistPanel';
 import { TemplateLookPanel } from './TemplateLookPanel';
+import { UnsubscribePanel } from './UnsubscribePanel';
 import {
   ButtonDialog,
   DetailDialog,
@@ -612,6 +613,15 @@ export function TemplateEditor({ template }: { template: TemplateDetail }) {
             )}
           </Paper>
           <TemplateLookPanel value={document.attrs} senderLook={look} onChange={changeLook} />
+          <UnsubscribePanel
+            value={document.attrs?.unsubscribe}
+            replyAddress={sender ? (sender.replyTo ?? sender.fromAddress) : undefined}
+            onChange={(unsubscribe) => {
+              const attrs: TemplateLook = { ...document.attrs };
+              delete attrs.unsubscribe;
+              changeLook(unsubscribe ? { ...attrs, unsubscribe } : attrs);
+            }}
+          />
           <Paper p="md" radius="lg" bg="var(--pl-accent-soft)" component="section">
             <Text fw={700} size="sm">
               {mode === 'design' ? t('editor.designHelpTitle') : t('editor.designTitle')}

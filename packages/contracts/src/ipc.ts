@@ -180,6 +180,8 @@ export const emailAccountSchema = connectionSchema.extend({
   lastTestOk: z.boolean().nullable(),
   /** How many senders send through this account ("Used by 2 senders"). */
   senderCount: z.number().int(),
+  /** Whether the person confirmed this account's own daily limit above the provider's figure. */
+  limitAboveProviderConfirmed: z.boolean(),
 });
 
 export const createAccountInputSchema = connectionSchema.extend({
@@ -192,7 +194,24 @@ export const createAccountInputSchema = connectionSchema.extend({
   delayMs: z.number().int().min(0).max(60_000).nullable().optional(),
 });
 
-export const updateAccountInputSchema = createAccountInputSchema.partial().extend({ id: idSchema });
+/**
+ * Editing an account. Only what is given changes. The provider can't change:
+ * connect a new account for that.
+ */
+export const updateAccountInputSchema = createAccountInputSchema
+  .omit({ provider: true })
+  .partial()
+  .extend({
+    id: idSchema,
+    /**
+     * The person agreed, after being shown the provider's figure, that this
+     * account may send more than it. A daily limit above that figure is
+     * refused without it (ADR 0011).
+     */
+    confirmLimitAboveProvider: z.boolean().optional(),
+    /** With a new address: also move the senders that send from the old one. */
+    updateSenderAddresses: z.boolean().optional(),
+  });
 
 export const testConnectionInputSchema = connectionSchema.extend({ password: passwordSchema });
 

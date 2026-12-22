@@ -1,5 +1,10 @@
 import { createRepositories, openDatabase, type OpenedDatabase } from '@postloom/db';
-import { SendFailure, type Mailer, type OutgoingEmail } from '@postloom/email';
+import {
+  listUnsubscribeHeader,
+  SendFailure,
+  type Mailer,
+  type OutgoingEmail,
+} from '@postloom/email';
 import { STARTER_GALLERY } from '@postloom/editor';
 import type { Outcome } from '@postloom/sending';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -246,6 +251,29 @@ describe('sending', () => {
     expect(delivered).toHaveLength(2);
   });
 
+  it('works the daily limit out afresh each time a send carries on', async () => {
+    const { account, input } = await setUp(60_000);
+    const started = await handlers['sends:start'](input);
+    await until(started.id, (s) => s.counts.sent === 1);
+    await handlers['sends:pause']({ id: started.id });
+    await until(started.id, (s) => s.status === 'paused' && !s.running);
+
+    // The account's limit is lowered to what has already gone out today.
+    await handlers['accounts:update']({ id: account.id, dailyLimit: 1 });
+    await handlers['sends:resume']({ id: started.id });
+    const held = await until(started.id, (s) => s.pauseReason === 'dailyLimit' && !s.running);
+    expect(held.counts).toMatchObject({ sent: 1, pending: 2 });
+    expect(delivered).toHaveLength(1);
+
+    // Raised on the account, as the pause message says: the same send carries on.
+    await handlers['accounts:update']({ id: account.id, dailyLimit: 2 });
+    await handlers['sends:resume']({ id: started.id });
+    await until(started.id, (s) => s.counts.sent === 2);
+    await handlers['sends:stop']({ id: started.id });
+    await until(started.id, (s) => s.status === 'stopped' && !s.running);
+    expect(delivered).toHaveLength(2);
+  });
+
   it('retries failed people when asked', async () => {
     const { input } = await setUp();
     respond = (email) =>
@@ -345,6 +373,95 @@ describe('sending', () => {
       messageKey: 'errors.sendAccountBusy',
     });
     await handlers['sends:stop']({ id: first.id });
+  });
+});
+
+describe('a way to stop these emails', () => {
+  const LINE = "If you'd rather not get these emails, reply to tell me.";
+  const withLine = async (templateId: string) => {
+    const template = await handlers['templates:get']({ id: templateId });
+    await handlers['templates:save']({
+      id: templateId,
+      document: {
+        ...template.document,
+        attrs: { ...template.document.attrs, unsubscribe: { text: LINE } },
+      },
+    });
+  };
+
+  it('adds nothing unless the template asks for it', async () => {
+    const { input } = await setUp();
+    const started = await handlers['sends:start'](input);
+    await until(started.id, (s) => s.status === 'finished' && !s.running);
+
+    expect(delivered).toHaveLength(3);
+    for (const email of delivered) {
+      expect(email.unsubscribeTo).toBeUndefined();
+      expect(email.text).not.toContain('rather not');
+    }
+  });
+
+  it('ends every email with the line, and points mail programs at the sender', async () => {
+    // A person's own details can look like anything; they never reach the header.
+    listText = [
+      'Email,First Name,Invoice No,Amount,Due Date',
+      'asha@example.com,Asha,INV-1,£120,1 Oct',
+      'ben@example.com,"x@evil.example>,<https://evil.example",INV-2,£80,2 Oct',
+    ].join('\n');
+    const { input, template } = await setUp();
+    await withLine(template.id);
+
+    const started = await handlers['sends:start'](input);
+    await until(started.id, (s) => s.status === 'finished' && !s.running);
+
+    expect(delivered).toHaveLength(2);
+    for (const email of delivered) {
+      expect(email.unsubscribeTo).toBe('office@example.com');
+      expect(listUnsubscribeHeader(email.unsubscribeTo)).toBe(
+        '<mailto:office@example.com?subject=Unsubscribe>',
+      );
+      expect(email.text.trimEnd().endsWith(LINE)).toBe(true);
+      expect(email.html).toContain(`${LINE}</p>`);
+    }
+  });
+
+  it('uses the sender’s reply address when it has one', async () => {
+    const { input, template, sender } = await setUp();
+    await withLine(template.id);
+    await handlers['senders:update']({ id: sender.id, replyTo: 'accounts@example.com' });
+
+    const started = await handlers['sends:start'](input);
+    await until(started.id, (s) => s.status === 'finished' && !s.running);
+
+    expect(delivered.map((email) => email.unsubscribeTo)).toEqual([
+      'accounts@example.com',
+      'accounts@example.com',
+      'accounts@example.com',
+    ]);
+  });
+
+  it('keeps the line a send started with, even if the template changes after', async () => {
+    const { input, template } = await setUp(60_000);
+    await withLine(template.id);
+    const started = await handlers['sends:start'](input);
+    await until(started.id, (s) => s.counts.sent === 1);
+    await handlers['sends:pause']({ id: started.id });
+    await until(started.id, (s) => s.status === 'paused' && !s.running);
+
+    const now = await handlers['templates:get']({ id: template.id });
+    const attrs = { ...now.document.attrs };
+    delete attrs.unsubscribe;
+    await handlers['templates:save']({ id: template.id, document: { ...now.document, attrs } });
+    await handlers['sends:resume']({ id: started.id });
+    await until(started.id, (s) => s.counts.sent === 2);
+    await handlers['sends:stop']({ id: started.id });
+    await until(started.id, (s) => s.status === 'stopped' && !s.running);
+
+    expect(delivered).toHaveLength(2);
+    for (const email of delivered) {
+      expect(email.unsubscribeTo).toBe('office@example.com');
+      expect(email.text.trimEnd().endsWith(LINE)).toBe(true);
+    }
   });
 });
 

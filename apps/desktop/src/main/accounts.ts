@@ -1,7 +1,7 @@
 import {
   AppError,
+  limitNeedsConfirmation,
   PROVIDER_PRESETS,
-  resolveDailyLimitWithSource,
   serverSignInName,
   storedSignInName,
   type EmailAccount,
@@ -17,6 +17,7 @@ import {
 } from '@postloom/editor';
 import { compileMjml, sendEmail, verifySmtpAccount, type SmtpAccountConfig } from '@postloom/email';
 import { saveSenderBrand, senderBrand } from './brand';
+import { accountDailyLimit, confirmLimit, forgetLimitConfirmation, limitConfirmed } from './limits';
 import { appSendingDefaults } from './preferences';
 import type { IpcHandlers } from './ipc-router';
 import {
@@ -172,7 +173,10 @@ export function createAccountHandlers({
     return counts;
   };
 
-  const toAccountInfo = (account: EmailAccount, senderCount: number): EmailAccountInfo => ({
+  const toAccountInfo = async (
+    account: EmailAccount,
+    senderCount: number,
+  ): Promise<EmailAccountInfo> => ({
     id: account.id,
     name: account.name,
     provider: account.provider,
@@ -188,6 +192,7 @@ export function createAccountHandlers({
     lastTestedAt: account.lastTestedAt,
     lastTestOk: account.lastTestOk,
     senderCount,
+    limitAboveProviderConfirmed: await limitConfirmed(repos, account),
   });
 
   const accountInfo = async (id: string) => {
@@ -211,13 +216,9 @@ export function createAccountHandlers({
         : account?.delayMs !== null && account?.delayMs !== undefined
           ? { value: account.delayMs, source: 'account' as const }
           : { value: defaults.delayMs, source: 'app' as const };
-    const dailyLimit = resolveDailyLimitWithSource({
-      appDefault: defaults.dailyLimit,
-      accountLimit: account?.dailyLimit ?? undefined,
-      providerLimit: account
-        ? (PROVIDER_PRESETS[account.provider].dailyLimit ?? undefined)
-        : undefined,
-    });
+    const dailyLimit = account
+      ? await accountDailyLimit(repos, account)
+      : { value: defaults.dailyLimit, source: 'app' as const };
     return {
       id: sender.id,
       name: sender.name,
@@ -243,7 +244,9 @@ export function createAccountHandlers({
 
     'accounts:list': async () => {
       const counts = await senderCounts();
-      return (await repos.accounts.list()).map((a) => toAccountInfo(a, counts.get(a.id) ?? 0));
+      return Promise.all(
+        (await repos.accounts.list()).map((a) => toAccountInfo(a, counts.get(a.id) ?? 0)),
+      );
     },
 
     // Saving checks the sign-in first, here in the main process: a password
@@ -271,7 +274,15 @@ export function createAccountHandlers({
       return accountInfo(account.id);
     },
 
-    'accounts:update': async ({ id, password, ...rest }) => {
+    // Editing: only what was given changes. Anything that affects signing in is
+    // checked against the server before it is saved.
+    'accounts:update': async ({
+      id,
+      password,
+      confirmLimitAboveProvider,
+      updateSenderAddresses,
+      ...rest
+    }) => {
       const changes = definedOnly(rest);
       const current = await repos.accounts.get(id);
       const next = { ...current, ...changes };
@@ -280,8 +291,37 @@ export function createAccountHandlers({
       if (changes.username !== undefined || next.username !== current.username) {
         changes.username = next.username;
       }
-      const connectionChanged =
-        password !== undefined || CONNECTION_FIELDS.some((field) => changes[field] !== undefined);
+      const differs = (field: 'host' | 'port' | 'security' | 'username' | 'address') =>
+        changes[field] !== undefined &&
+        String(changes[field]).toLowerCase() !== String(current[field]).toLowerCase();
+      const connectionChanged = password !== undefined || CONNECTION_FIELDS.some(differs);
+
+      // A signed-in account's server and address come from Google or Microsoft.
+      if (current.auth !== 'password' && (connectionChanged || differs('address'))) {
+        throw new AppError({ code: 'FORBIDDEN', messageKey: 'errors.accountSignedInDetails' });
+      }
+      // A saved password or key is only ever sent to the server it was saved for.
+      if (differs('host') && password === undefined) {
+        throw new AppError({
+          code: 'VALIDATION_FAILED',
+          messageKey: 'errors.passwordNeededForNewServer',
+        });
+      }
+      // More than the provider's figure needs the person's say-so, recorded here (ADR 0011).
+      const presetLimit = PROVIDER_PRESETS[current.provider].dailyLimit;
+      const aboveProvider =
+        changes.dailyLimit !== undefined && limitNeedsConfirmation(changes.dailyLimit, presetLimit);
+      if (
+        aboveProvider &&
+        !confirmLimitAboveProvider &&
+        !(await limitConfirmed(repos, { id, dailyLimit: changes.dailyLimit ?? null }))
+      ) {
+        throw new AppError({
+          code: 'VALIDATION_FAILED',
+          messageKey: 'errors.limitNeedsConfirmation',
+        });
+      }
+
       if (connectionChanged) {
         const secret = password ?? (await savedConfig(current)).password;
         await smtp.verify({
@@ -296,11 +336,24 @@ export function createAccountHandlers({
       await repos.accounts.update(id, changes);
       if (password !== undefined) await repos.accounts.setSecret(id, vault.encrypt(password));
       if (connectionChanged) await repos.accounts.recordTest(id, true);
+      if (aboveProvider && confirmLimitAboveProvider && presetLimit !== null) {
+        await confirmLimit(repos, id, changes.dailyLimit ?? 0, presetLimit);
+      }
+      if (updateSenderAddresses && differs('address')) {
+        // Senders that sent from the account's old address follow it; others are left alone.
+        const old = current.address.toLowerCase();
+        for (const sender of await repos.senders.list()) {
+          if (sender.emailAccountId === id && sender.fromAddress.toLowerCase() === old) {
+            await repos.senders.update(sender.id, { fromAddress: next.address });
+          }
+        }
+      }
       return accountInfo(id);
     },
 
     'accounts:delete': async ({ id }) => {
       await repos.accounts.delete(id);
+      await forgetLimitConfirmation(repos, id);
       tokens?.forget(id);
       return { ok: true as const };
     },

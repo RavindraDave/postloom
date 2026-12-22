@@ -1,4 +1,5 @@
 import { createTheme, type CSSVariablesResolver } from '@mantine/core';
+import i18n from '../i18n/i18n';
 import { dark, fonts, light, loom, status, type SurfaceTokens } from './tokens';
 
 /**
@@ -37,6 +38,9 @@ export const theme = createTheme({
     // Cards and panels sit on the warm ground as surfaces.
     Paper: { styles: { root: { backgroundColor: 'var(--pl-surface)' } } },
     Card: { styles: { root: { backgroundColor: 'var(--pl-surface)' } } },
+    // The × of every dialog needs a name for screen readers (WCAG 4.1.2). The
+    // translations load with the app, before any screen is drawn.
+    Modal: { defaultProps: { closeButtonProps: { 'aria-label': i18n.t('common.close') } } },
   },
 });
 

@@ -50,6 +50,7 @@ export const sampleAccount: EmailAccountInfo = {
   lastTestedAt: '2026-09-24T09:41:00.000Z',
   lastTestOk: true,
   senderCount: 1,
+  limitAboveProviderConfirmed: false,
 };
 
 export const sampleSender: SenderInfo = {

@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import {
   collectAssetIds,
   collectFields,
+  MAX_UNSUBSCRIBE_TEXT,
+  unsubscribeLine,
   usesDesignBlocks,
   senderSignatureSchema,
   signatureFromStored,
@@ -922,5 +924,84 @@ describe('sender signatures', () => {
         ],
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('the "how to stop these emails" line', () => {
+  const LINE = "If you'd rather not get these emails, reply to tell me.";
+  const withLine = (doc: WriteDocument, text = LINE): WriteDocument => ({
+    ...doc,
+    attrs: { ...doc.attrs, unsubscribe: { text } },
+  });
+
+  it('is left out unless the template asks for it', async () => {
+    expect(unsubscribeLine(paymentReminder)).toBeNull();
+    const { html, text } = await compileMjml(writeDocumentToMjml(paymentReminder));
+    expect(html).not.toContain('rather not');
+    expect(text).not.toContain('rather not');
+  });
+
+  it.each([
+    ['a letter', (doc: WriteDocument) => doc],
+    ['a card', asCard],
+  ])('ends %s, in the HTML and the plain-text part', async (_layout, layout) => {
+    const doc = withLine(layout(paymentReminder));
+    const { html, text, warnings } = await compileMjml(writeDocumentToMjml(doc));
+    expect(warnings).toEqual([]);
+    expect(html).toContain("If you'd rather not get these emails, reply to tell me.");
+    // The last words of the email, after everything the template says.
+    expect(text.trimEnd().endsWith(LINE)).toBe(true);
+    expect(html.lastIndexOf('rather not')).toBeGreaterThan(html.lastIndexOf('Asha'));
+  });
+
+  it('ends a card whose last part is a set of columns', async () => {
+    const left = { type: 'paragraph' as const, content: [{ type: 'text' as const, text: 'Left' }] };
+    const column = { type: 'column' as const, content: [left] };
+    const doc = withLine(
+      asCard({ type: 'doc', content: [{ type: 'columns', content: [column, column] }] }),
+    );
+    const { text, warnings } = await compileMjml(writeDocumentToMjml(doc));
+    expect(warnings).toEqual([]);
+    expect(text.trimEnd().endsWith(LINE)).toBe(true);
+  });
+
+  it('reads the same in the preview, a test email and a real send', async () => {
+    const doc = withLine(paymentReminder);
+    const values = { 'First Name': 'Rahul' };
+    const tail = (text: string) => text.trimEnd().split('\n').at(-1);
+    const preview = await compileMjml(writeDocumentToMjml(doc, DEFAULT_BRAND, 'placeholder'));
+    const test = await compileMjml(writeDocumentToMjml(doc, DEFAULT_BRAND, { values }));
+    const sent = await personalise(doc, values);
+    expect(tail(preview.text)).toBe(LINE);
+    expect(tail(test.text)).toBe(LINE);
+    expect(sent).toContain("If you'd rather not get these emails, reply to tell me.</p>");
+  });
+
+  it('is typed words only: no HTML, and no personal details or code', async () => {
+    const typed = '<b>Stop</b> & "go" {{First Name}} {% if x %}{{ row["Secret"] }}';
+    const doc = withLine(paymentReminder, typed);
+    const sent = await personalise(doc, { 'First Name': 'Rahul', Secret: 'hidden', x: '1' });
+    expect(sent).toContain(
+      '&lt;b&gt;Stop&lt;/b&gt; &amp; "go" &#123;&#123;First Name&#125;&#125; &#123;% if x %&#125;&#123;&#123; row["Secret"] &#125;&#125;',
+    );
+    expect(sent).not.toContain('<b>Stop</b>');
+    expect(sent).not.toContain('hidden');
+    for (const mode of ['placeholder', { values: { 'First Name': 'Rahul' } }] as const) {
+      const { text } = await compileMjml(writeDocumentToMjml(doc, DEFAULT_BRAND, mode));
+      expect(text).toContain('{{First Name}}');
+    }
+  });
+
+  it('stays on one line, and has to say something', () => {
+    expect(unsubscribeLine(withLine(paymentReminder, ' Reply\r\nto \n stop. '))).toBe(
+      'Reply to stop.',
+    );
+    const parse = (text: string) =>
+      writeDocumentSchema.safeParse({ ...paymentReminder, attrs: { unsubscribe: { text } } })
+        .success;
+    expect(parse(LINE)).toBe(true);
+    expect(parse('   ')).toBe(false);
+    expect(parse('x'.repeat(MAX_UNSUBSCRIBE_TEXT))).toBe(true);
+    expect(parse('x'.repeat(MAX_UNSUBSCRIBE_TEXT + 1))).toBe(false);
   });
 });

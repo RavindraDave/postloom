@@ -2,6 +2,7 @@ import {
   collectAssetIds,
   documentLayout,
   signatureHasText,
+  unsubscribeLine,
   type ParagraphNode,
   type SenderSignature,
   type TemplateLook,
@@ -148,6 +149,9 @@ export function writeDocumentToMjml(
       if (rendered) flow().push(rendered);
     }
   }
+  const stop = unsubscribeLine(doc);
+  // Always the last thing in the email, in the last white section.
+  if (stop) flow().push(unsubscribeMjml(stop));
   if (sections.length === 0) flow();
 
   const body = sections.map((section, index) => {
@@ -308,6 +312,19 @@ function previewMjml(doc: WriteDocument, context: RenderContext): string {
   return `<mj-preview>${inner}</mj-preview>`;
 }
 
+/**
+ * The "how to stop these emails" line: small and quiet, after everything
+ * else. It's typed text, never code: escaped, and personal details aren't
+ * filled in.
+ */
+function unsubscribeHtml(text: string): string {
+  return `<p style="margin:24px 0 0;font-size:13px;line-height:1.5;color:#6B6B6B">${escapeText(text)}</p>`;
+}
+
+function unsubscribeMjml(text: string): string {
+  return `<mj-text font-size="13px" line-height="1.5" color="#6B6B6B" align="center" padding="18px 0 0">${escapeText(text)}</mj-text>`;
+}
+
 function letterMjml(doc: WriteDocument, context: RenderContext): string {
   const { look, imageSrc, textSize } = context;
   const logo = look.logo
@@ -317,6 +334,7 @@ function letterMjml(doc: WriteDocument, context: RenderContext): string {
     .map((block) => letterBlock(block, context))
     .filter(Boolean)
     .join('\n');
+  const stop = unsubscribeLine(doc);
   return [
     '<mjml>',
     '<mj-head>',
@@ -329,6 +347,7 @@ function letterMjml(doc: WriteDocument, context: RenderContext): string {
     `<div style="font-family:${escapeAttribute(look.fontFamily)};font-size:${String(textSize)}px;line-height:1.6;color:#222222;padding:8px 4px;text-align:left">`,
     logo,
     blocks,
+    stop ? unsubscribeHtml(stop) : '',
     '</div>',
     '</mj-raw>',
     '</mj-body>',
