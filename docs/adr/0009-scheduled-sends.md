@@ -1,0 +1,165 @@
+# ADR 0009: Scheduled sends without a system service
+
+- **Status:** Proposed
+- **Date:** 2026-12-22
+- **Deciders:** Ravindra Dave
+
+## Context
+"Scheduled sends" is on the 1.x list (PLAN.md §3). People want to prepare a send in the evening and have it go out at 9:00, and to have a send that hit the daily limit carry on the next day by itself.
+
+Decided by the owner, and not reopened here:
+- **No system service.** Nothing is installed that runs without Postloom.
+- Postloom may **open when you sign in** (opt-in, offered when something is scheduled) and stay in the tray / menu bar with its window closed.
+- **Nothing sends while the computer is off or asleep.** Postloom never wakes the computer.
+- A **missed send asks** before going out late.
+- A send that reached the daily limit **carries on the next day**.
+
+What the code gives us today (checked in `apps/desktop/src/main` and `packages/db`, `packages/sending`):
+- Sending runs only while the app runs; a single-instance lock guarantees one app per database (`index.ts`).
+- A send freezes its template version, its people (`send_recipients`) and its wait and daily limit (`resolved_settings_json`) when it is created (`sends:start`). The sender's name, address, signature and brand are read again each time the send starts (`prepareJob`).
+- "Do not email" is applied only when the send is created (`lists.check`). Attachments are checked at creation and again just before each email (`readAttachments`).
+- The daily limit is counted per **UTC day** (`daily_usage`, `utcDay`). Reaching it pauses the send (`dailyLimit`) and a person must press Resume. The Check step refuses a list longer than today's remaining limit (`overDailyLimit` is "must fix").
+- Sleep pauses running sends and waking resumes them (`watchSleep`). After a crash, anyone mid-send becomes `uncertain` and the send pauses as `interrupted` ([ADR 0008](0008-sending-engine.md)).
+- `sends.status` has a CHECK constraint (`draft`, `ready`, `sending`, `paused`, `stopped`, `finished`). `ready` exists and means "created, not started". `pause_reason` has no constraint.
+- A sender or account used by any send can't be deleted (`guardInUse`).
+- Closing the last window quits on Windows and Linux; quitting during a send asks first.
+
+## Options considered
+1. **A system service or scheduled OS task** (Windows Task Scheduler, `launchd`, `systemd --user`) that starts Postloom at the time. Sends even when the app was closed, but: ruled out by the owner; a Store package can't register tasks freely; and a launch nobody sees is the opposite of "always show state".
+2. **Only while the app is open, no sign-in start.** Simplest, but one forgotten restart means every schedule is missed.
+3. **App-level scheduler + optional start at sign-in + tray** (chosen).
+4. **Wake the computer for a send** (wake timers / `powerSaveBlocker` all night). Rejected: surprising, drains batteries, and "asleep means nothing sends" is the owner's rule.
+
+## Decision
+
+### 1. One scheduler, in the main process
+A small scheduler in the main process decides what is due. It never trusts a long timer: it re-reads the database and compares against the clock
+- at start-up, after `recoverInterrupted`;
+- every 30 seconds;
+- on `powerMonitor` `resume` and `unlock-screen`;
+- after any schedule is made, changed or cancelled.
+
+The same scheduler handles both cases: a send's **first start** and its **carry-on** after the daily limit. Both are "this send has a `scheduled_for` time".
+
+### 2. Data model (migration `0007-scheduled-sends`, or the next free number)
+New nullable columns on `sends`; no table rebuild, no new status values:
+
+| Column | Meaning |
+|---|---|
+| `scheduled_for` | The instant (UTC, ISO) of the next automatic start. Null = nothing automatic. |
+| `scheduled_zone` | The time zone (IANA name) the person chose the time in, for display. |
+| `missed_at` | Set when a start was found too late; cleared by the person's answer. |
+
+Plus an index on `scheduled_for`. States are read from what already exists:
+- **Scheduled:** `status = 'ready'` and `scheduled_for` set.
+- **Carrying on tomorrow:** `status = 'paused'`, `pause_reason = 'dailyLimit'`, `scheduled_for` set.
+- **Missed:** either of the above with `missed_at` set.
+- **Needs a look:** `status = 'paused'` with the new `pause_reason` value `changed` (see §5).
+
+`resolved_settings_json` gains optional fields (JSON, no migration): `fromAddress` (the sender's address when scheduled) and `startLocalTime` (the time of day used for carry-on). Old rows have neither and behave as today.
+
+History retention and "clear History" already touch only `finished` and `stopped` sends, so a scheduled send is never deleted by them. Cancelling a schedule sets `stopped`.
+
+### 3. Starting exactly once
+- A start is **claimed** with one conditional update: `status → 'sending'`, `scheduled_for → NULL`, only where the row is still scheduled, due and not missed. One row changed means "start it"; zero means someone else already did. Together with the single-instance lock, a schedule can fire once at most.
+- Who gets an email is still governed by ADR 0008: only `pending` people are sent to, each claimed before the server is contacted. A send that started twice still could not email anyone twice.
+- If Postloom dies between the claim and the first email, the next start finds the send `sending`, and `recoverInterrupted` pauses it as `interrupted`. **An interrupted send never restarts by itself**; a notification asks the person. This costs one click after a rare crash and keeps ADR 0008's rule intact.
+- **After restoring a backup** (or opening a database copied from another computer), every schedule in it is marked missed and asks. A backup may hold a schedule that has since gone out.
+
+### 4. Late, asleep, clock and time zones
+- **On time or a little late:** if the scheduler first notices a due send within **10 minutes** of its time (the computer woke at 9:04), it starts. Before starting after a wake it waits for the network, up to 60 seconds.
+- **Missed:** noticed more than 10 minutes late (computer off, asleep, Postloom closed). `missed_at` is set, nothing is sent, and Postloom asks: *"This was due yesterday at 9:00. Send it now · Pick a new time · Don't send."* With the window closed, a notification and the tray icon say so.
+- **Waiting for the account:** only one send per account runs at a time. A send that is due while its account is busy starts when the other finishes; that is not "missed".
+- **What time means:** the person picks a date and a time on their computer's clock. It is converted once, with that day's summer-time rule, to an instant, and the instant is what fires. So a change to summer time between scheduling and sending keeps "9:00 on the clock", and travelling to another time zone keeps the original moment. When the computer's zone differs from `scheduled_zone`, both are shown ("9:00 Kolkata time, 4:30 here").
+- A time skipped by the clocks going forward moves to the next real minute; a time that happens twice uses the first. The picker shows the result before saving.
+- **Clock changes:** the computer's clock is trusted. Moved forward, a send may become due (and "missed" if far past). Moved back, it waits. Daily counts follow the same clock; the provider's own limit remains the real ceiling.
+- Schedules can be made up to **30 days** ahead.
+
+### 5. Frozen when scheduled, checked again when sending
+| | When scheduled | At each automatic start |
+|---|---|---|
+| Template (words, layout, subject) | **Frozen** as a template version, as today | Not re-read. The Scheduled card says "uses the template as it was on <date>". |
+| The people and their details | **Frozen** in `send_recipients`, as today | Not re-read from the spreadsheet |
+| "Do not email" list | Applied | **Checked again.** Anyone added since is skipped with the same reason as at creation. Applied to every start and resume, not only scheduled ones, which makes PLAN.md §7.1 ("checked on every send") true. |
+| Daily limit | Recorded | **Worked out again;** the lower of the recorded and the current limit is used. A limit raised later does not speed up an existing send. |
+| Wait between emails | **Frozen** | - |
+| Sender's name, signature, brand | Not frozen | Read at start, as today, so a fixed typo is used |
+| Sender still valid | `fromAddress` recorded | If the address changed or the sender moved to another account: **hold** (`changed`) and ask |
+| Account can sign in | Not tested (the test email before scheduling covers it) | Failing sign-in pauses as `auth`, as today, and a notification says so |
+| Attachments | Checked, as today | **All checked once before the first email.** If any is missing or now private: hold (`changed`) and ask "Send to the others · I've fixed it, check again · Don't send". Each file is still checked again just before its email. |
+
+A hold never sends anything. Every pause of an unattended send, other than the daily limit, raises a notification.
+
+### 6. Carrying on after the daily limit
+- When a send pauses at the daily limit, `scheduled_for` is set to **the next day at the time of day the send first started** (or was scheduled for). That is at least 24 hours after the first email, which suits providers that count a rolling 24 hours, and avoids starting at midnight UTC (05:30 in India).
+- The progress screen says: *"450 sent today. The other 120 go out tomorrow at 9:00. Change the time · Don't carry on."*
+- The Check step's `overDailyLimit` becomes "worth checking" with the number of days it will take, instead of "must fix". This delivers PLAN.md §8.4's "send the first N today, the rest tomorrow".
+- A missed carry-on asks, like any missed send.
+
+### 7. Staying open: close, quit, tray
+- **Background mode is on only while something is scheduled or carrying on.** With nothing scheduled, Postloom behaves exactly as today.
+- **Closing the window** in background mode hides it and keeps Postloom in the tray (Windows) or menu bar (macOS). The first time, a message explains: *"Postloom is still running so it can send at 9:00. To stop it, choose Quit from its icon."*
+- **Quit** (tray menu, Ctrl+Q, Cmd+Q) with something scheduled asks: *"2 sends are scheduled. They won't go out while Postloom is closed. Keep running · Quit anyway."* Quitting during a send keeps today's question. Shutting down or signing out is never blocked.
+- When the last schedule finishes and no window is open, Postloom quits, so updates can install and nothing lingers.
+- Tray menu: the next send and its time, "Open Postloom", "Quit". No sending controls in the tray.
+- **Linux:** a tray icon is not shown on every desktop (GNOME needs an extension), and Electron can't tell. So on Linux closing the window in background mode **minimises** it instead of hiding it; a tray icon is added as well where the desktop shows one.
+
+### 8. Opening at sign-in
+Opt-in, off by default, offered the first time something is scheduled and changeable in Settings → Sending. Started this way, Postloom opens no window; if nothing is scheduled it quits within seconds.
+
+| Build | How | Notes |
+|---|---|---|
+| Windows installer (NSIS) | `app.setLoginItemSettings({ openAtLogin, args: ['--background'] })` (a per-user Run entry). State is read back with `getLoginItemSettings`, so a switch-off in Task Manager shows in Settings. | Works per user, no admin rights. |
+| Microsoft Store (appx) | A `windows.startupTask` in the package manifest with Postloom's own `TaskId` and **`Enabled="false"`**, added through `customExtensionsPath`. The person turns it on in Windows Settings → Apps → Startup, which Postloom opens for them (`ms-settings:startupapps`). | See below. |
+| macOS (ad-hoc signed) | `app.setLoginItemSettings({ openAtLogin: true })`; `getLoginItemSettings().status` tells whether macOS accepted it. | If the status is not `enabled`, Postloom shows how to add itself under System Settings → General → Login Items. Re-checked at every start, because the ad-hoc signature changes with each version (D10). |
+| Linux (AppImage, deb) | Electron has no API. Postloom writes `~/.config/autostart/postloom.desktop` (XDG autostart) with `Exec=<path> --background`, and removes it when switched off. | The AppImage path comes from `$APPIMAGE`; it is rewritten at start-up if the file moved. |
+
+Store details, from Microsoft's documentation:
+- A Store package's registry writes are private to it, so the Run-entry route is not seen by Windows.
+- Turning a startup task on from code needs the WinRT `StartupTask` API. Electron has none, and a native module is against [ADR 0005](0005-node-sqlite.md). Hence the Settings page, which lists the task once the app has run once. Postloom can't read the switch's state in this build and says "check in Windows Settings".
+- electron-builder's own `addAutoLaunchExtension` must **not** be used: it writes `TaskId="SlackStartup"` with `Enabled="true"`, which would start Postloom at sign-in for everyone without asking.
+- Passing `--background` to a startup task needs `uap10:Parameters`, which needs a custom manifest. If that can't be made to work, the Store build opens its window at sign-in. Harmless, and to be settled in slice 5.
+
+### 9. Updates while something is scheduled
+- **Store:** Windows closes a running app to update it (windows get an end-session message, then about 30 seconds). Postloom treats `query-session-end` like Stop: finish the current email, then exit. Schedules stay in the database and start at the next launch, or ask if late. Postloom is not restarted by Windows after the update (that also needs a native call).
+- **macOS, Linux, Windows installer:** the person installs by hand, which means quitting; the quit question mentions the schedules. The new-version note adds "2 sends are scheduled" when true.
+- **macOS Keychain:** after each update macOS asks once for "Postloom Safe Storage" access (D10). A scheduled send would meet that prompt at 9:00 with nobody there. So on the first start of a new version with something scheduled, Postloom reads one saved password while the person is present; if that fails, the schedules are held and it says why.
+- Migrations are forward-only and keep scheduled rows.
+
+### 10. The screen
+- Send step 4 gets a second button: **Send now** · **Send later**. "Send later" opens a date and time picker and one sentence: *"Your computer must be on and awake, and Postloom running, at that time."* The first time, it offers "Open Postloom when I sign in to this computer".
+- A test email is required before scheduling, as before sending. The 10-second "change your mind" countdown does not apply to a scheduled start.
+- Home shows a **Scheduled** card per send: when, to how many, from whom, with "Send now", "Change the time", "Cancel". History lists them as "Scheduled", "Carrying on tomorrow", "Missed".
+- Glossary: **Scheduled send** ("a send set to start later"); avoid "job", "queue", "cron", "background task".
+
+## Consequences
+- Scheduling is honest about its limit: it works when the computer is on, awake and Postloom is running. The sign-in option and the "missed" question cover the rest.
+- "Do not email" is now applied at every start, a safety gain for ordinary paused sends too.
+- Lists longer than the daily limit become usable: they spread over days without anyone pressing Resume.
+- A second lifecycle (hidden window, tray) must be tested on three systems; Linux gets the plainer behaviour.
+- The Store build's sign-in option is one extra click in Windows Settings until a WinRT helper is accepted.
+- No new dependency and no new process.
+- Revisit if: the owner accepts a small native helper (Store toggle and restart-after-update), macOS gets a Developer ID (stable login item and Keychain), or people ask for repeating schedules (out of scope here).
+
+### Not verified (to be proven in the slice named)
+- macOS: whether an **ad-hoc signed** app can register as a login item at all, and whether it survives an update; which API Electron uses on macOS 12; whether `wasOpenedAtLogin` is reported on macOS 13+. Electron's documentation could not be reached from this session; its bundled type definitions (44.12.2) were used instead. (Slice 5, on a real Mac.)
+- Store: that the Startup page lists a task declared with `Enabled="false"` before it was ever enabled (Microsoft's text says the user can enable it there after one launch); `uap10:Parameters` on a startup task and its minimum Windows version; that Electron's `query-session-end` fires for a Store update. (Slice 5, with a sideloaded package.)
+- Microsoft's pages disagree on whether a packaged app's HKCU writes are private (one says copied to a private place, a troubleshooting page says not virtualised). The decision does not depend on it.
+- Linux: tray behaviour per desktop; `$APPIMAGE` handling. (Slice 5.)
+
+## Implementation slices
+Each is one PR and can ship alone. Slices 1-2 change nothing a person can see.
+
+1. **Time and due rules (`packages/core`).** Pure functions: local date-time + zone → instant (gap and repeat rules), `classifyDue(now, scheduledFor, grace)`, next-day carry-on time, the daily-limit "lower of two". *Accepted when:* property tests cover summer-time changes in both directions for at least three zones, and no function reads the real clock.
+2. **Data and claim (`packages/db`).** Migration, repository calls (`schedule`, `reschedule`, `cancel`, `claimDue`, `markMissed`, `dueSends`), restore marks schedules missed. *Accepted when:* the migration test upgrades a fixture of the previous schema; two concurrent `claimDue` calls on one send yield exactly one winner; retention never deletes a scheduled send.
+3. **Scheduler and start checks (main).** The scheduler with an injected clock and timer; the start checks of §5 inside `begin()`; carry-on after the daily limit; notifications. *Accepted when:* with a fake clock, tests show: on-time start, start at +9 minutes, missed at +11, account-busy wait, resume from sleep, held on a changed sender, held on a missing attachment, "Do not email" additions skipped, carry-on next day, nothing started after a simulated crash between claim and first email; the ADR 0008 randomised never-twice test still passes with schedules mixed in.
+4. **Screens.** "Send later", the Scheduled card, the missed and held questions, History labels, `overDailyLimit` as "worth checking", glossary and help article. *Accepted when:* E2E (clock set by a test-only variable ignored in installed builds, like the existing `POSTLOOM_TEST_*` hooks) schedules a send, advances the clock and sees it arrive at the test mail server; kills the app, restarts past the time and gets the missed question; axe is clean in light and dark.
+5. **Staying open and sign-in start.** Tray / menu bar, close-versus-quit, quit question, `--background`, the four sign-in mechanisms, the Store manifest extension, update handling, the Keychain check. *Accepted when:* E2E on three systems shows close keeps the process alive only while something is scheduled, and quit ends it; a packaging test asserts the appx manifest has Postloom's task with `Enabled="false"` and no `SlackStartup`; each "not verified" item above is ticked or recorded as a known limit in `docs/install.md`.
+6. **Docs.** User guide, install guide (sign-in start per system), threat model row (a schedule firing unattended), release notes.
+
+## Questions for the owner
+1. Is **10 minutes** the right "a little late" window, and **30 days** the furthest schedule?
+2. Carry-on at **the same time next day**: agreed, or should it be as early as the limit allows?
+3. Should carry-on apply to **every** send (proposed) or only when chosen at the Check step?
+4. Store build: is "one click in Windows Settings" acceptable for sign-in start, or is a small signed native helper worth an exception to ADR 0005?
+5. Linux: is "minimise instead of hide" acceptable?
