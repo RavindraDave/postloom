@@ -372,6 +372,8 @@ describe('sending', () => {
     await expect(handlers['sends:start'](input)).rejects.toMatchObject({
       messageKey: 'errors.sendAccountBusy',
     });
+    // The one that couldn't start leaves nothing behind.
+    expect((await handlers['sends:list'](undefined)).map((send) => send.id)).toEqual([first.id]);
     await handlers['sends:stop']({ id: first.id });
   });
 });

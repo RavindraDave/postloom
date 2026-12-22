@@ -466,6 +466,22 @@ export function createSendRepository(db: Kysely<Database>, now: () => string, ne
       return Number(result.numDeletedRows);
     },
 
+    /**
+     * Removes a send that could not be started, so no stray entry is left.
+     * Only one that never started and has nothing scheduled; its people go
+     * with it. False when there was nothing to remove.
+     */
+    async discardUnstarted(id: Id): Promise<boolean> {
+      const result = await db
+        .deleteFrom('sends')
+        .where('id', '=', id)
+        .where('status', '=', 'ready')
+        .where('started_at', 'is', null)
+        .where('scheduled_for', 'is', null)
+        .executeTakeFirst();
+      return result.numDeletedRows > 0n;
+    },
+
     // ------------------------------------------------------ Scheduled sends (ADR 0009)
 
     /**

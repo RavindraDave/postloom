@@ -449,7 +449,13 @@ export function createSendService(deps: SendServiceDeps) {
   const handlers: SendHandlers = {
     'sends:start': async (input) => {
       const send = await createSend(input);
-      await begin(send.id);
+      try {
+        await begin(send.id);
+      } catch (error) {
+        // It never started (e.g. its account is busy): leave no stray entry in History.
+        await repos.sends.discardUnstarted(send.id);
+        throw error;
+      }
       return summaryOf(send.id);
     },
 
