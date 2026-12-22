@@ -31,6 +31,7 @@ import { createSendService, type SendClock, type SendService } from './sends';
 import { createTemplateTestHandler } from './template-test';
 import type { IpcHandlers } from './ipc-router';
 import type { UpdateChecker } from './updates';
+import { noSignInStart, type SignInStartControl } from './sign-in-start';
 
 const WRITE_DOCUMENT_VERSION = 1;
 
@@ -61,6 +62,8 @@ export interface HandlerDeps extends Omit<AccountDeps, 'repos'>, Partial<Omit<As
   dataStore?: DataStore;
   /** Looks for a newer version on the download page (none in tests). */
   updates?: UpdateChecker;
+  /** Opening at sign-in, as this computer does it (not offered in tests). */
+  signInStart?: SignInStartControl;
 }
 
 /** Without an update checker (tests), nothing is ever reported. */
@@ -107,6 +110,7 @@ export function createMainServices({
   saveFile,
   dataStore = noDataStore,
   updates = noUpdates,
+  signInStart = noSignInStart,
   oauthClients = {},
   ...rest
 }: HandlerDeps): { handlers: IpcHandlers; sends: SendService } {
@@ -200,6 +204,13 @@ export function createMainServices({
     'app:updateStatus': ({ check }) => (check ? updates.check() : updates.status()),
     'app:openDownloadPage': async () => {
       await updates.openDownloadPage();
+      return { ok: true as const };
+    },
+
+    'app:signInStart': () => signInStart.state(),
+    'app:setSignInStart': ({ on }) => signInStart.set(on),
+    'app:openStartupSettings': async () => {
+      await signInStart.openSystemSettings();
       return { ok: true as const };
     },
 

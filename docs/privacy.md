@@ -35,6 +35,13 @@ the same way. For Google, that permission is only to send email as you
 (`gmail.send`): Postloom can't read, delete or search your mailbox. You can
 remove it at any time in your Google or Microsoft account's security settings.
 
+**If you switch on "Open Postloom when I sign in to this computer"** (it is
+off unless you do), Postloom adds itself to the programs your computer starts
+at sign-in: an entry for your user account on Windows, a login item on a Mac,
+or one small file in `~/.config/autostart` on Linux. It holds only where
+Postloom is installed. Switching it off removes it. Postloom installs no
+service and nothing that runs when Postloom is closed.
+
 None of this is sent to R2DSolutions.
 
 ## What leaves your computer

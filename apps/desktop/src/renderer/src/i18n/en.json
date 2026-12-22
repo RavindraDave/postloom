@@ -1224,5 +1224,16 @@
       "useSignIn": "← Sign in with Microsoft instead",
       "signedInWith": "Signed in with Microsoft"
     }
+  },
+  "signInStart": {
+    "label": "Open Postloom when I sign in to this computer",
+    "hint": "So scheduled sends can go out without you opening Postloom first. It starts out of sight, and closes again by itself when nothing is scheduled.",
+    "offerHint": "Scheduled sends only go out while Postloom is running. With this on, you don't have to remember to open it. You can switch it off in Settings at any time.",
+    "needsApproval": "macOS wants you to allow this first. Open System Settings, choose General, then Login Items, and switch Postloom on.",
+    "openLoginItems": "Open Login Items",
+    "storeBody": "This copy of Postloom came from the Microsoft Store, so Windows keeps this switch. Open Windows Settings, choose Apps, then Startup, and switch Postloom on. Postloom can't see whether it is on.",
+    "storeWindow": "Started this way, Postloom opens its window when you sign in.",
+    "openWindowsStartup": "Open Windows startup settings",
+    "failed": "Postloom couldn't change this. Nothing was changed."
   }
 }

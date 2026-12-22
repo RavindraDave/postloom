@@ -5,6 +5,7 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  Menu,
   nativeImage,
   net,
   Notification,
@@ -12,9 +13,11 @@ import {
   safeStorage,
   session,
   shell,
+  Tray,
   utilityProcess,
 } from 'electron';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
 import { join } from 'node:path';
@@ -25,12 +28,16 @@ import { preloadMjml } from '@postloom/email';
 import { MAX_SPREADSHEET_BYTES } from '@postloom/recipients';
 import { databaseLocation, openAppDatabase, restorePendingBackup } from './database';
 import { applyHistoryRetention } from './data';
+import { createBackground, type Background, type TrayModel } from './background';
 import { createMainServices } from './handlers';
 import { registerIpcHandlers } from './ipc-router';
 import { loadPreferences } from './preferences';
 import { createSecretVault } from './secrets';
 import { oauthClients, type OAuthSettings } from './oauth';
+import { checkSavedPasswords } from './saved-password-check';
 import { createProcessRunner } from './send-runner';
+import { BACKGROUND_ARG, createSignInStart } from './sign-in-start';
+import { trayIconBitmap, trayIconSizes } from './tray-icon';
 import type { SendService } from './sends';
 import { createUpdateChecker, RELEASES_API } from './updates';
 import {
@@ -53,8 +60,15 @@ const userDataOverride = app.isPackaged ? undefined : process.env['POSTLOOM_USER
 if (userDataOverride) app.setPath('userData', userDataOverride);
 
 let database: OpenedDatabase | null = null;
-let sendService: SendService | null = null;
-let quittingAfterSend = false;
+let background: Background | null = null;
+let mainWindow: BrowserWindow | null = null;
+let tray: Tray | null = null;
+/** What the tray item says now (tests read it; a tray can't be looked at from outside). */
+let trayShown: TrayModel | null = null;
+/** Quit is under way: windows may close without being asked about schedules. */
+let quitting = false;
+/** Windows the person may close for real (nothing is scheduled). */
+const closingForReal = new WeakSet<BrowserWindow>();
 
 // Only one Postloom may run at a time: two instances sending from the same
 // database could send the same email twice.
@@ -67,7 +81,7 @@ function platform(): 'win32' | 'darwin' | 'linux' {
   return current === 'win32' || current === 'darwin' ? current : 'linux';
 }
 
-function createMainWindow(): BrowserWindow {
+function createMainWindow(show: boolean): BrowserWindow {
   const window = new BrowserWindow({
     width: 1200,
     height: 800,
@@ -78,12 +92,37 @@ function createMainWindow(): BrowserWindow {
     autoHideMenuBar: true,
     webPreferences: secureWebPreferences(join(import.meta.dirname, '../preload/index.cjs')),
   });
+  mainWindow = window;
 
-  window.once('ready-to-show', () => window.show());
+  if (show) window.once('ready-to-show', () => window.show());
   // Once the first screen is up, get the email layout library ready for the first preview.
   window.webContents.once('did-finish-load', () => {
     setTimeout(preloadMjml, 2000);
   });
+
+  // Closing the window: with something scheduled Postloom keeps running out of
+  // sight (ADR 0009 §7). Otherwise it closes exactly as it always did.
+  window.on('close', (event) => {
+    const lifecycle = background;
+    if (quitting || closingForReal.has(window) || !lifecycle) return;
+    event.preventDefault();
+    void lifecycle
+      .windowClosing()
+      // If the schedules can't be read, closing must still work.
+      .catch(() => 'close' as const)
+      .then((answer) => {
+        if (answer !== 'close' || window.isDestroyed()) return;
+        closingForReal.add(window);
+        window.close();
+      });
+  });
+  window.on('closed', () => {
+    if (mainWindow === window) mainWindow = null;
+  });
+  // Windows tells windows, not apps, that the session is ending: shutdown,
+  // sign-out, or the Store closing Postloom to update it (ADR 0009 §9).
+  window.on('query-session-end', () => background?.sessionMayEnd());
+  window.on('session-end', () => background?.sessionEnds());
 
   if (devServerUrl) {
     void window.loadURL(devServerUrl);
@@ -93,13 +132,174 @@ function createMainWindow(): BrowserWindow {
   return window;
 }
 
-app.on('second-instance', () => {
-  const [window] = BrowserWindow.getAllWindows();
-  if (window) {
-    if (window.isMinimized()) window.restore();
-    window.focus();
+/** Shows the window, making it first if Postloom was running without one. */
+function openMainWindow() {
+  if (process.platform === 'darwin') void app.dock?.show();
+  const window = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+  if (!window) {
+    // A new window shows itself once its first screen is ready, as it always did.
+    createMainWindow(true);
+    return;
   }
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+}
+
+// A second launch never starts a second Postloom (one scheduler, one sender):
+// it shows the one that is running, unless it was the computer starting it at sign-in.
+app.on('second-instance', (_event, argv) => {
+  if (argv.includes(BACKGROUND_ARG)) return;
+  if (background) background.open();
+  else if (mainWindow) openMainWindow();
 });
+
+/** The tray (Windows, Linux) or menu-bar (macOS) picture, drawn at the sizes the system uses. */
+function trayImage() {
+  const system = platform();
+  const image = nativeImage.createEmpty();
+  for (const [size, scaleFactor] of trayIconSizes(system)) {
+    const bitmap = trayIconBitmap(size, system === 'darwin' ? 'template' : 'colour');
+    image.addRepresentation({
+      scaleFactor,
+      width: size,
+      height: size,
+      dataURL: nativeImage
+        .createFromBitmap(Buffer.from(bitmap), { width: size, height: size })
+        .toDataURL(),
+    });
+  }
+  // macOS colours a template picture itself, for light and dark menu bars.
+  if (system === 'darwin') image.setTemplateImage(true);
+  return image;
+}
+
+/** Shows or updates the tray item: what is next, Open, Quit. No sending controls here. */
+function showTray(model: TrayModel) {
+  try {
+    tray ??= new Tray(trayImage());
+  } catch (error) {
+    // Some Linux desktops have nowhere to show one; the window is minimised there instead.
+    console.error('[tray] not available', error);
+    return;
+  }
+  trayShown = model;
+  setTrayMenu(tray, model.tooltip, model.lines);
+}
+
+function setTrayMenu(item: Tray, tooltip: string, lines: string[]) {
+  item.setToolTip(tooltip);
+  item.setContextMenu(
+    Menu.buildFromTemplate([
+      ...lines.map((label) => ({ label, enabled: false })),
+      { type: 'separator' as const },
+      { label: 'Open Postloom', click: () => background?.open() },
+      { type: 'separator' as const },
+      { label: 'Quit Postloom', click: () => app.quit() },
+    ]),
+  );
+  item.removeAllListeners('click');
+  // On macOS a click opens the menu; elsewhere it opens Postloom.
+  if (process.platform !== 'darwin') item.on('click', () => background?.open());
+}
+
+/**
+ * Takes the tray item away when nothing is scheduled any more.
+ *
+ * Not on Linux: taking a tray item away there crashed Electron now and then
+ * in the end-to-end tests (a segmentation fault, on a display without a
+ * session bus). So once made, the item stays until Postloom ends, and says
+ * that nothing is scheduled. The process ending removes it.
+ */
+function removeTray() {
+  trayShown = null;
+  if (!tray) return;
+  if (process.platform === 'linux') {
+    setTrayMenu(tray, 'Postloom', ['Nothing is scheduled']);
+    return;
+  }
+  tray.destroy();
+  tray = null;
+}
+
+/** A moment as the person reads it on this computer, e.g. "Tue 23 Dec, 09:00". */
+const formatWhen = (iso: string) =>
+  new Intl.DateTimeFormat(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(iso));
+
+/**
+ * End-to-end tests can't click the computer's own message boxes. With this
+ * set (never honoured when installed), no box is shown: the answer comes from
+ * the named JSON file and each question is written to `<file>.log`.
+ */
+function testDialogAnswer(question: string, text: string): string | undefined {
+  const file = app.isPackaged ? undefined : process.env['POSTLOOM_TEST_DIALOGS'];
+  if (!file) return undefined;
+  appendFileSync(`${file}.log`, `${JSON.stringify({ question, text })}\n`);
+  try {
+    const answers = JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>;
+    return answers[question] ?? '';
+  } catch {
+    return '';
+  }
+}
+
+const STAYS_OPEN_WHERE = {
+  tray: 'Its icon is in the notification area, near the clock. Use it to open Postloom or to quit.',
+  menuBar:
+    'Its icon is in the menu bar at the top of the screen. Use it to open Postloom or to quit.',
+  minimised:
+    'Its window is minimised. To stop Postloom, open the window and press Ctrl+Q; it asks first.',
+};
+
+function tellStaysOpen(next: string, where: keyof typeof STAYS_OPEN_WHERE) {
+  const message = `Postloom is still running so it can send on ${next}.`;
+  const detail = `${STAYS_OPEN_WHERE[where]}\n\nScheduled sends only go out while the computer is on and awake, and Postloom is running.`;
+  if (testDialogAnswer('staysOpen', `${message} ${detail}`) !== undefined) return;
+  void dialog.showMessageBox({ type: 'info', title: 'Postloom', message, detail, buttons: ['OK'] });
+}
+
+function askQuitWithSchedules(count: number, next: string): 'keep' | 'quit' {
+  const message = count === 1 ? '1 send is scheduled.' : `${String(count)} sends are scheduled.`;
+  const detail = `The next is due ${next}. Scheduled sends won't go out while Postloom is closed.`;
+  const test = testDialogAnswer('quitWithSchedules', `${message} ${detail}`);
+  if (test !== undefined) return test === 'quit' ? 'quit' : 'keep';
+  const choice = dialog.showMessageBoxSync({
+    type: 'question',
+    title: 'Postloom',
+    message,
+    detail,
+    buttons: ['Keep running', 'Quit anyway'],
+    defaultId: 0,
+    cancelId: 0,
+  });
+  return choice === 1 ? 'quit' : 'keep';
+}
+
+// Quitting while emails are going out: ask, then stop after the current email.
+function askQuitWhileSending(scheduled: number): 'stop' | 'keep' {
+  const message = 'Emails are still being sent.';
+  const detail =
+    'Stop after the current email and quit? You can carry on sending the rest later.' +
+    (scheduled > 0 ? " Scheduled sends won't go out while Postloom is closed." : '');
+  const test = testDialogAnswer('quitWhileSending', `${message} ${detail}`);
+  if (test !== undefined) return test === 'stop' ? 'stop' : 'keep';
+  const choice = dialog.showMessageBoxSync({
+    type: 'question',
+    title: 'Postloom',
+    message,
+    detail,
+    buttons: ['Stop and quit', 'Keep sending'],
+    defaultId: 1,
+    cancelId: 1,
+  });
+  return choice === 0 ? 'stop' : 'keep';
+}
 
 function askAboutDamagedDatabase(
   latest: { fileName: string; createdAt: Date } | null,
@@ -160,10 +360,40 @@ void app.whenReady().then(async () => {
     releasesApi: testReleasesUrl() ?? RELEASES_API,
   });
 
+  // "Open Postloom when I sign in to this computer" (ADR 0009 §8): only ever on the person's choice.
+  const signInStart = createSignInStart({
+    platform: platform(),
+    packaged: app.isPackaged,
+    // Tests may try it from source, against a throwaway settings folder.
+    allowFromSource: !app.isPackaged && process.env['POSTLOOM_TEST_SIGN_IN_START'] === '1',
+    store: process.windowsStore,
+    execPath: process.execPath,
+    appPath: app.getAppPath(),
+    env: { APPIMAGE: process.env['APPIMAGE'], XDG_CONFIG_HOME: process.env['XDG_CONFIG_HOME'] },
+    home: homedir(),
+    version: app.getVersion(),
+    login: {
+      get: (options) => app.getLoginItemSettings(options),
+      set: (settings) => {
+        app.setLoginItemSettings(settings);
+      },
+    },
+    chosen: {
+      get: () => repos.settings.get<string | null>(SIGN_IN_START_CHOSEN_KEY, null),
+      set: (version) => repos.settings.set(SIGN_IN_START_CHOSEN_KEY, version),
+    },
+    // Only the two fixed settings addresses in sign-in-start.ts ever reach here.
+    openExternal: (url) => shell.openExternal(url),
+  });
+  const vault = createSecretVault(safeStorage, process.platform);
+  const notify = (title: string, body: string) => {
+    if (Notification.isSupported()) new Notification({ title, body }).show();
+  };
+
   const services = createMainServices({
     appInfo: { name: app.getName(), version: app.getVersion(), platform: platform() },
     repos,
-    vault: createSecretVault(safeStorage, process.platform),
+    vault,
     extraCa: testExtraCa(),
     codec: {
       decode: (bytes) => {
@@ -214,37 +444,136 @@ void app.whenReady().then(async () => {
         await shell.openPath(app.getPath('userData'));
       },
     },
-    notify: (title, body) => {
-      if (Notification.isSupported()) new Notification({ title, body }).show();
-    },
+    notify,
     clock: { online: () => net.isOnline() },
+    signInStart,
   });
-  sendService = services.sends;
   // History older than the person's setting is removed at start-up.
   const preferences = await services.handlers['settings:get'](undefined);
   await applyHistoryRetention(repos, preferences.historyDays);
   watchSleep(services.sends);
   // Scheduled sends (ADR 0009): after a restore they all ask first; then look for what is due.
   if (restoredBackup) await services.sends.schedules.afterRestore();
+  // A new version may have lost the saved passwords (macOS Keychain): find out now, not at 9:00.
+  await checkSavedPasswords({
+    repos,
+    vault,
+    version: app.getVersion(),
+    now: () => new Date(),
+    notify,
+  }).catch((error: unknown) => {
+    console.error('[start] saved-password check failed', error);
+  });
   void services.sends.scheduler.start();
+  void signInStart.reapply().catch((error: unknown) => {
+    console.error('[start] sign-in start not repaired', error);
+  });
 
+  const system = platform();
+  // The computer started Postloom at sign-in: no window, and no lingering if nothing is scheduled.
+  const startedInBackground =
+    process.argv.includes(BACKGROUND_ARG) ||
+    (system === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin);
+  const lifecycle = createBackground({
+    platform: system,
+    startedInBackground,
+    glance: async () => {
+      const scheduled = await repos.sends.scheduled();
+      return {
+        waiting: scheduled.flatMap((send) =>
+          send.missedAt === null && send.scheduledFor !== null ? [send.scheduledFor] : [],
+        ),
+        missed: scheduled.filter((send) => send.missedAt !== null).length,
+      };
+    },
+    isSending: () => services.sends.isSending(),
+    stopAll: () => {
+      services.sends.stopAll();
+    },
+    window: {
+      state: () => {
+        const window = mainWindow;
+        if (!window || window.isDestroyed()) return 'none';
+        if (window.isMinimized()) return 'minimised';
+        return window.isVisible() ? 'shown' : 'hidden';
+      },
+      open: openMainWindow,
+      prepareHidden: () => {
+        createMainWindow(false);
+      },
+      hide: () => mainWindow?.hide(),
+      minimise: () => mainWindow?.minimize(),
+      close: () => {
+        const window = mainWindow;
+        if (!window || window.isDestroyed()) return;
+        closingForReal.add(window);
+        window.close();
+      },
+    },
+    tray: { show: showTray, remove: removeTray },
+    explained: {
+      get: () => repos.settings.get<boolean>(STAYS_OPEN_EXPLAINED_KEY, false),
+      set: () => repos.settings.set(STAYS_OPEN_EXPLAINED_KEY, true),
+    },
+    tellStaysOpen,
+    ask: { quitWithSchedules: askQuitWithSchedules, quitWhileSending: askQuitWhileSending },
+    quit: () => {
+      app.quit();
+    },
+    formatWhen,
+    every: (ms, run) => {
+      const timer = setInterval(run, ms);
+      return () => {
+        clearInterval(timer);
+      };
+    },
+    now: () => Date.now(),
+  });
+  background = lifecycle;
+  // Tests reach the send service here to schedule something before its screens exist.
+  if (!app.isPackaged && process.env['POSTLOOM_TEST_HOOKS'] === '1') {
+    (globalThis as { postloomTest?: unknown }).postloomTest = {
+      sends: services.sends,
+      repos,
+      background: lifecycle,
+      // What the tray says now; null when there is no tray item.
+      tray: () => trayShown,
+    };
+  }
+
+  // Schedules change through the screens: look again shortly after anything is asked of the app.
+  let refreshSoon: NodeJS.Timeout | null = null;
+  const refreshBackground = () => {
+    refreshSoon ??= setTimeout(() => {
+      refreshSoon = null;
+      void lifecycle.refresh().catch(() => undefined);
+    }, 250);
+  };
   registerIpcHandlers(ipcMain, services.handlers, {
     isTrustedUrl: (url) => isAppUrl(url, devServerUrl),
     onError: (channel, error) => console.error(`[ipc] ${channel} failed`, error),
+    onHandled: refreshBackground,
   });
+  // And on the scheduler's own beat, for sends that start, finish or are missed by themselves.
+  setInterval(refreshBackground, 30_000).unref();
 
-  createMainWindow();
+  if (startedInBackground && system === 'darwin') app.dock?.hide();
+  if (!(await lifecycle.start())) return;
 
   // Look for a newer version shortly after start-up, then once a day.
   setTimeout(() => void updates.checkIfDue(), 10_000);
   setInterval(() => void updates.checkIfDue(), 24 * 60 * 60 * 1000).unref();
 
+  // macOS: a click on the Dock icon shows the window again, hidden or closed.
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
+    lifecycle.open();
   });
 });
 
 const pendingRestoreFile = () => join(app.getPath('userData'), 'restore-pending.json');
+/** Settings keys: whether "still running" was explained, and the version sign-in start was chosen in. */
+const STAYS_OPEN_EXPLAINED_KEY = 'staysOpenExplained';
+const SIGN_IN_START_CHOSEN_KEY = 'signInStartChosenIn';
 
 /** The computer's own file picker, for PNG and JPEG pictures. */
 async function pickImageFile(): Promise<PickedFile | null> {
@@ -415,35 +744,24 @@ function watchSleep(sends: SendService) {
   powerMonitor.on('unlock-screen', () => {
     void sends.scheduler.check();
   });
+  // macOS and Linux: the computer is shutting down. Never delayed, nothing asked.
+  powerMonitor.on('shutdown', () => {
+    background?.sessionEnds();
+  });
 }
 
-// Quitting while emails are going out: ask, then stop after the current email.
+// Quit (tray, Ctrl+Q, Cmd+Q, the last window closing): asks first while emails
+// are going out or something is scheduled. A session that is ending is never held up.
 app.on('before-quit', (event) => {
-  const sends = sendService;
-  if (!sends?.isSending() || quittingAfterSend) return;
-  event.preventDefault();
-  const choice = dialog.showMessageBoxSync({
-    type: 'question',
-    title: 'Postloom',
-    message: 'Emails are still being sent.',
-    detail: 'Stop after the current email and quit? You can carry on sending the rest later.',
-    buttons: ['Stop and quit', 'Keep sending'],
-    defaultId: 1,
-    cancelId: 1,
-  });
-  if (choice !== 0) return;
-  quittingAfterSend = true;
-  sends.stopAll();
-  const started = Date.now();
-  const wait = setInterval(() => {
-    if (!sends.isSending() || Date.now() - started > 60_000) {
-      clearInterval(wait);
-      app.quit();
-    }
-  }, 200);
+  if (background && !background.beforeQuit()) {
+    event.preventDefault();
+    return;
+  }
+  quitting = true;
 });
 
 app.on('will-quit', () => {
+  removeTray();
   void database?.close();
   database = null;
 });

@@ -74,6 +74,21 @@ export const DEFAULT_PREFERENCES: Preferences = {
   checkForUpdates: true,
 };
 
+/**
+ * "Open Postloom when I sign in to this computer", as the computer has it now:
+ * - `switch`: Postloom can switch it; `needsApproval` when macOS wants the
+ *   person to allow it in System Settings first.
+ * - `windowsSettings`: a Microsoft Store install, where only the person can
+ *   switch it, in Windows Settings, and Postloom can't see the answer.
+ * - `unavailable`: not offered (running from source).
+ */
+export const signInStartSchema = z.discriminatedUnion('how', [
+  z.object({ how: z.literal('switch'), on: z.boolean(), needsApproval: z.boolean() }),
+  z.object({ how: z.literal('windowsSettings') }),
+  z.object({ how: z.literal('unavailable') }),
+]);
+export type SignInStart = z.infer<typeof signInStartSchema>;
+
 // ------------------------------------------------------------------ Templates
 
 const idSchema = z.string().min(1).max(64);
@@ -662,6 +677,12 @@ export const ipcContract = {
   },
   /** Opens the download page of a newer version in the browser (nothing is downloaded). */
   'app:openDownloadPage': { input: z.undefined(), output: ok },
+  /** Whether Postloom opens when the person signs in to the computer (asked afresh each time). */
+  'app:signInStart': { input: z.undefined(), output: signInStartSchema },
+  /** Switches opening at sign-in on or off; only ever on the person's own choice. */
+  'app:setSignInStart': { input: z.object({ on: z.boolean() }), output: signInStartSchema },
+  /** Opens the computer's own settings page for programs that start at sign-in. */
+  'app:openStartupSettings': { input: z.undefined(), output: ok },
   /** Backups of Postloom's data, newest first. */
   'data:backups': { input: z.undefined(), output: z.array(backupSchema) },
   'data:backupNow': { input: z.undefined(), output: backupSchema },
@@ -754,6 +775,9 @@ export interface PostloomApi {
     exportDiagnostics: Call<'app:exportDiagnostics'>;
     updateStatus: Call<'app:updateStatus'>;
     openDownloadPage: Call<'app:openDownloadPage'>;
+    signInStart: Call<'app:signInStart'>;
+    setSignInStart: Call<'app:setSignInStart'>;
+    openStartupSettings: Call<'app:openStartupSettings'>;
   };
   accounts: {
     list: Call<'accounts:list'>;

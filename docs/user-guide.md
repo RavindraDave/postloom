@@ -413,7 +413,12 @@ In **Settings** you can:
 - choose light or dark colours and a larger text size;
 - set the default wait between emails and the daily limit;
 - open your "Do not email" list (see [Send emails](#the-do-not-email-list));
-- turn off the 10-second chance to change your mind before sending.
+- turn off the 10-second chance to change your mind before sending;
+- have Postloom open when you sign in to the computer, so scheduled sends
+  can go out without you opening it first. It is off unless you switch it on;
+  [Installing Postloom](install.md#scheduled-sends-keeping-postloom-running)
+  says what it does on your kind of computer, and what closing the window
+  does while something is scheduled.
 
 ![Settings](images/settings-light.png)
 

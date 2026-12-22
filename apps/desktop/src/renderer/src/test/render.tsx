@@ -118,6 +118,11 @@ export function mockApi(overrides: DeepPartial<PostloomApi> = {}): PostloomApi {
         }),
       ),
       openDownloadPage: vi.fn(() => ok({ ok: true as const })),
+      signInStart: vi.fn(() => ok({ how: 'switch' as const, on: false, needsApproval: false })),
+      setSignInStart: vi.fn((input: { on: boolean }) =>
+        ok({ how: 'switch' as const, on: input.on, needsApproval: false }),
+      ),
+      openStartupSettings: vi.fn(() => ok({ ok: true as const })),
       ...overrides.app,
     },
     accounts: {

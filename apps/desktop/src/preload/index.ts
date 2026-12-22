@@ -13,6 +13,9 @@ const api: PostloomApi = {
     exportDiagnostics: () => invoke('app:exportDiagnostics'),
     updateStatus: (input) => invoke('app:updateStatus', input),
     openDownloadPage: () => invoke('app:openDownloadPage'),
+    signInStart: () => invoke('app:signInStart'),
+    setSignInStart: (input) => invoke('app:setSignInStart', input),
+    openStartupSettings: () => invoke('app:openStartupSettings'),
   },
   settings: {
     get: () => invoke('settings:get'),

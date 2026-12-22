@@ -60,7 +60,17 @@ test('the preload exposes only the typed Postloom API', async ({ page }) => {
       'settings',
       'templates',
     ],
-    app: ['exportDiagnostics', 'getInfo', 'getSecurity', 'openDownloadPage', 'updateStatus'],
+    app: [
+      'exportDiagnostics',
+      'getInfo',
+      'getSecurity',
+      'openDownloadPage',
+      // Starting at sign-in (ADR 0009 §8): read the system's state, switch it, open its settings.
+      'openStartupSettings',
+      'setSignInStart',
+      'signInStart',
+      'updateStatus',
+    ],
     settings: ['get', 'update'],
     // No channel ever returns a saved password.
     accounts: [
