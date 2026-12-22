@@ -130,10 +130,12 @@ describe('Postmark: a token that is both sign-in name and password', () => {
     );
 
     // Editing: a sign-in name sent by the screen is ignored, and other details re-check with the token.
-    await call(handlers['accounts:update']({ id: account.id, username: TOKEN, name: 'Renamed' }));
+    await call(
+      handlers['accounts:update']({ id: account.id, username: TOKEN, name: 'Renamed', port: 2525 }),
+    );
     expect((await repos.accounts.get(account.id)).username).toBe('key');
     expect(verify).toHaveBeenLastCalledWith(
-      expect.objectContaining({ username: TOKEN, password: TOKEN }),
+      expect.objectContaining({ port: 2525, username: TOKEN, password: TOKEN }),
     );
 
     // A new token replaces both at once.

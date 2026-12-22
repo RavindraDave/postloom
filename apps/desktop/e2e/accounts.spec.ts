@@ -257,3 +257,101 @@ test('a Postmark token signs in as name and password, and is stored only as the 
     await postmark.close();
   }
 });
+
+test('a connected account can be edited, with care for limits, servers and senders', async ({
+  userDataDir,
+}) => {
+  const caFile = join(userDataDir, 'test-ca.pem');
+  writeFileSync(caFile, mail.caPem);
+  const app = await launchApp(userDataDir, { POSTLOOM_TEST_EXTRA_CA_FILE: caFile });
+  const page = await firstPage(app);
+
+  // A Yahoo account, pointed at the local test server.
+  await page.getByRole('button', { name: 'Connect your email' }).click();
+  await page.getByRole('button', { name: "Let's start" }).click();
+  await page.getByRole('radio', { name: /Yahoo/ }).check();
+  await page.getByRole('button', { name: 'Continue with Yahoo Mail' }).click();
+  await page.getByLabel('Your email address').fill(ADDRESS);
+  await page.getByLabel(/^App password/).fill(PASSWORD);
+  await page.getByRole('button', { name: 'Show server details' }).click();
+  await page.getByLabel('Outgoing mail server (SMTP)').fill('localhost');
+  await page.getByLabel('Port').fill(String(mail.port));
+  await page.getByText('STARTTLS', { exact: true }).click();
+  await page.getByLabel('A name for this account (optional)').fill('Office mail');
+  await page.getByRole('button', { name: 'Check and save' }).click();
+  await page.getByLabel('Name people see').fill('Asha Kapoor');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Send the test email' }).click();
+  await expect(page.getByText('Sent! Check your inbox')).toBeVisible();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Go to Home' }).click();
+
+  await page.getByRole('link', { name: 'Senders & accounts' }).click();
+  const card = page.getByRole('region', { name: 'Office mail' });
+  await card.getByRole('button', { name: 'Edit' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit Office mail' });
+  await expectAccessible(page, 'Editing an account');
+
+  // More than the provider's figure: nothing is saved until it is confirmed, and the figure is named.
+  await dialog.getByLabel('Most emails a day from this account').fill('800');
+  await dialog.getByRole('button', { name: 'Save changes' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Send up to 800 emails a day?');
+  await expect(dialog.getByRole('alert')).toContainText(
+    "Yahoo Mail doesn't publish a daily limit. 500 a day is Postloom's own cautious figure.",
+  );
+  await expectAccessible(page, 'Confirming a higher daily limit');
+  expect(
+    await page.evaluate(async () => (await window.postloom.senders.list()) as unknown),
+  ).toMatchObject({ ok: true, data: [{ effective: { dailyLimit: { value: 450 } } }] });
+  // Asking the main process directly, without the confirmation, is refused.
+  expect(
+    await page.evaluate(async () => {
+      const accounts = await window.postloom.accounts.list();
+      const id = accounts.ok ? (accounts.data[0]?.id ?? '') : '';
+      return window.postloom.accounts.update({ id, dailyLimit: 800 });
+    }),
+  ).toMatchObject({ ok: false, error: { messageKey: 'errors.limitNeedsConfirmation' } });
+  await dialog.getByRole('button', { name: 'Yes, allow 800 a day' }).click();
+  await expect(page.getByText('Office mail saved')).toBeVisible();
+  expect(
+    await page.evaluate(async () => (await window.postloom.senders.list()) as unknown),
+  ).toMatchObject({
+    ok: true,
+    data: [{ effective: { dailyLimit: { value: 800, source: 'account' } } }],
+  });
+
+  // A different server wants the app password typed again; the saved one goes nowhere.
+  await card.getByRole('button', { name: 'Edit' }).click();
+  await dialog.getByRole('button', { name: 'Show server details' }).click();
+  await dialog.getByLabel('Outgoing mail server (SMTP)').fill('127.0.0.1');
+  await dialog.getByRole('button', { name: 'Save changes' }).click();
+  await expect(
+    dialog.getByText('Enter the password again. A saved password is never sent'),
+  ).toBeVisible();
+  // A new sign-in name on the same server is checked with the saved app password, and refused here.
+  await dialog.getByLabel('Outgoing mail server (SMTP)').fill('localhost');
+  await dialog.getByLabel('Sign-in name').fill('someone-else@example.com');
+  await dialog.getByRole('button', { name: 'Save changes' }).click();
+  await expect(dialog.getByRole('alert')).toContainText("didn't accept");
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+  // A new address, and the sender that used the old one follows it.
+  await card.getByRole('button', { name: 'Edit' }).click();
+  await dialog.getByLabel('Name of this account').fill('Front desk');
+  await dialog.getByLabel('Your email address').fill('billing@example.com');
+  await expect(
+    dialog.getByRole('checkbox', { name: `Also change the 1 sender that sends from ${ADDRESS}` }),
+  ).toBeChecked();
+  await dialog.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Front desk saved')).toBeVisible();
+  const renamed = page.getByRole('region', { name: 'Front desk' });
+  await expect(renamed).toContainText('billing@example.com');
+  expect(
+    await page.evaluate(async () => (await window.postloom.senders.list()) as unknown),
+  ).toMatchObject({ ok: true, data: [{ fromAddress: 'billing@example.com' }] });
+  await renamed.getByRole('button', { name: 'Send me a test email' }).click();
+  await expect(page.getByText('Test email sent to billing@example.com')).toBeVisible();
+  expect(mail.received.at(-1)?.to).toEqual(['billing@example.com']);
+
+  await app.close();
+});

@@ -246,7 +246,15 @@ function Status({ send, total }: { send: SendSummary; total: number }) {
         color={send.pauseReason === 'user' || send.pauseReason === 'sleep' ? 'gray' : 'yellow'}
         icon={<IconPlayerPause />}
       >
-        {t(`progress.paused.${send.pauseReason ?? 'user'}`)}
+        <Stack gap="xs" align="flex-start">
+          <Text size="sm">{t(`progress.paused.${send.pauseReason ?? 'user'}`)}</Text>
+          {(send.pauseReason === 'dailyLimit' || send.pauseReason === 'auth') && (
+            // Both are put right on the account, so take the person there.
+            <Button component={Link} to="/senders" variant="default" size="xs">
+              {t('progress.openAccounts')}
+            </Button>
+          )}
+        </Stack>
       </Alert>
     );
   }

@@ -104,6 +104,13 @@
         "body": [
           "Postloom only connects over an encrypted connection (port 465, or 587 with STARTTLS) and checks the server's certificate. If your provider only offers an unencrypted connection, Postloom won't use it: your password would travel in plain view."
         ]
+      },
+      {
+        "heading": "Changing an account later",
+        "body": [
+          "In Senders & accounts, choose Edit on the account. You can change its name, the address it sends from, its daily limit, the wait between emails and its server details.",
+          "Postloom signs in again before saving anything that affects signing in. If you change the server, enter the password or key again: a saved one is never sent to a different server. Accounts signed in with Google or Microsoft keep their address and server."
+        ]
       }
     ]
   },
@@ -178,7 +185,15 @@
       {
         "heading": "Automatic pauses",
         "body": [
-          "Sending pauses on its own at your daily limit, if your provider stops accepting the password, if the internet connection drops, or when the computer goes to sleep. The progress page says why, and Carry on sending continues where it stopped."
+          "Sending pauses on its own at your daily limit, if your provider stops accepting the password or key, if the internet connection drops, or when the computer goes to sleep. The progress page says why, and Carry on sending continues where it stopped."
+        ]
+      },
+      {
+        "heading": "Changing the daily limit",
+        "body": [
+          "Each account sends up to the daily limit from Settings, and never more than its provider usually allows. To change it for one account, open Senders & accounts, choose Edit on the account and set Most emails a day from this account.",
+          "If you ask for more than the provider's usual figure, Postloom shows that figure and asks you to confirm. Only go higher if you know your account allows it, for example on a work plan: sending more than your account allows can get it locked for a while.",
+          "A send that paused at the limit uses the new limit when you choose Carry on sending."
         ]
       },
       {

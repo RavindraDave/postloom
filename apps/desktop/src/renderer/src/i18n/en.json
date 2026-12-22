@@ -113,7 +113,7 @@
     "validationFailed": "Some information is missing or not valid.",
     "templateInvalid": "This template couldn't be read. Check it for typing mistakes.",
     "emailAuthFailed": "Your email provider didn't accept the password. Many providers, like Gmail, need an \"app password\" for apps like Postloom.",
-    "passwordMissing": "There's no saved password for this email account. Add it in Senders & accounts.",
+    "passwordMissing": "There's no saved password or key for this email account. Add it in Senders & accounts.",
     "passwordUnreadable": "Postloom can't read the saved password. If your computer asked for permission to use Postloom's saved passwords, choose Always Allow and try again. Otherwise (for example on a new computer), enter the password again in Senders & accounts.",
     "secretsUnavailable": "Postloom couldn't save the password safely. If your computer asked for permission to use Postloom's saved passwords, choose Always Allow and try again.",
     "emailConnectionFailed": "Postloom couldn't reach your email provider. Check your internet connection and the server details.",
@@ -151,12 +151,16 @@
     "signInExpired": "This account needs you to sign in again (you may have changed your password or removed Postloom’s access). Open Senders & accounts to sign in.",
     "signInOffline": "Couldn’t reach the sign-in service. Check your internet connection and try again.",
     "signInUnavailable": "Signing in with Google or Microsoft isn’t available in this copy of Postloom. Use an app password instead.",
-    "signInOtherAddress": "You signed in with a different address. Sign in as the address this account uses, or add it as a new account."
+    "signInOtherAddress": "You signed in with a different address. Sign in as the address this account uses, or add it as a new account.",
+    "accountSignedInDetails": "This account is signed in with Google or Microsoft, so its address and server can't be changed here. Connect a new account instead.",
+    "passwordNeededForNewServer": "Enter the password or key again to use a different server. A saved one is never sent to a new server.",
+    "limitNeedsConfirmation": "That is more than this provider's daily figure. Open Edit on the account and confirm the higher limit there."
   },
   "common": {
     "loading": "Loading…",
     "undo": "Undo",
     "cancel": "Cancel",
+    "close": "Close",
     "saved": "Saved"
   },
   "settings": {
@@ -210,7 +214,7 @@
     "delayHint": "For senders and accounts that don't have their own. A few seconds keeps email providers happy.",
     "seconds": "seconds",
     "dailyLimit": "Most emails a day from one account",
-    "dailyLimitHint": "Sending stops for the day at this number. If an account or its provider allows fewer, the lower number is used.",
+    "dailyLimitHint": "For accounts that don't have their own limit. If a provider allows fewer, the lower number is used.",
     "defaultsSaved": "Saved.",
     "about": "About Postloom",
     "version": "Version {{version}}",
@@ -394,7 +398,43 @@
     "regionHint": "The region code {{provider}} shows for your account, for example eu-west-1.",
     "regionInvalid": "Enter the region code, for example eu-west-1. It has only small letters, numbers and dashes.",
     "looksLike": "This looks like an address from {{provider}}.",
-    "useProvider": "Use {{provider}} settings"
+    "useProvider": "Use {{provider}} settings",
+    "edit": {
+      "action": "Edit",
+      "title": "Edit {{name}}",
+      "nameLabel": "Name of this account",
+      "nameMissing": "Give the account a name.",
+      "signedIn": {
+        "google": "Signed in with Google as {{address}}. To use a different address, connect it as a new account.",
+        "microsoft": "Signed in with Microsoft as {{address}}. To use a different address, connect it as a new account."
+      },
+      "moveSenders": "Also change the {{count}} sender that sends from {{address}}",
+      "moveSenders_other": "Also change the {{count}} senders that send from {{address}}",
+      "moveSendersHint": "If you leave this unticked, they keep the old address, and your provider may refuse their emails.",
+      "limitLabel": "Most emails a day from this account",
+      "limitHint": "Leave empty to use the limit from Settings ({{limit}} a day).",
+      "limitPublished": "{{provider}} allows about {{preset}} a day.",
+      "limitOurs": "{{provider}} doesn't publish a number; Postloom keeps it to {{preset}} a day to be safe.",
+      "fromSettings": "From Settings",
+      "waitLabel": "Wait between emails, in seconds",
+      "waitHint": "Leave empty to use the wait from Settings ({{seconds}} seconds). Senders with their own wait keep it.",
+      "keepPassword": "Leave empty to keep the saved password.",
+      "keepKey": "Leave empty to keep the saved key.",
+      "passwordForNewServer": "Enter the password again. A saved password is never sent to a different server.",
+      "keyForNewServer": "Enter the key again. A saved key is never sent to a different server.",
+      "save": "Save changes",
+      "saved": "{{name}} saved",
+      "limitConfirmTitle": "Send up to {{limit}} emails a day?",
+      "limitConfirmPublished": "{{provider}}'s published limit is about {{preset}} emails a day for ordinary accounts.",
+      "limitConfirmOurs": "{{provider}} doesn't publish a daily limit. {{preset}} a day is Postloom's own cautious figure.",
+      "limitConfirmRisk": "If you send more than your account allows, {{provider}} may stop your emails or lock the account for a while. Only go higher if you know your account allows it.",
+      "limitConfirm": "Yes, allow {{limit}} a day",
+      "limitKeep": "Keep it at {{preset}}"
+    },
+    "fixTitleKey": "{{name}} stopped accepting the saved key",
+    "fixBodyKey": "It usually means the key was removed or replaced. Nothing is sent from this account until it's fixed.",
+    "fixMissingTitleKey": "{{name}} has no saved key",
+    "fixMissingBodyKey": "Enter the key so Postloom can send from this account."
   },
   "senders": {
     "title": "Senders & accounts",
@@ -852,7 +892,7 @@
         "attachmentOutside": "Some files come from a folder you haven't used before: {{folder}}",
         "attachmentOutside_other": "Some files come from folders you haven't used before, like {{folder}}"
       },
-      "overLimitHelp": "Leave out the rows over the limit and send them tomorrow, or raise the account's daily limit in Senders & accounts.",
+      "overLimitHelp": "Leave out the rows over the limit and send them tomorrow. If your account allows more, open Senders & accounts and choose Edit on the account to change its daily limit.",
       "previewTitle": "Preview each person's email",
       "person": "Person {{current}} of {{total}}",
       "previous": "Previous person",
@@ -912,8 +952,8 @@
     },
     "paused": {
       "user": "Paused. Nothing more is sent until you carry on.",
-      "dailyLimit": "Paused: this account has reached its daily limit. Carry on tomorrow, or raise the limit in Senders & accounts.",
-      "auth": "Paused: your email provider stopped accepting the password. Update it in Senders & accounts, then carry on.",
+      "dailyLimit": "Paused: this account has reached its daily limit. Carry on tomorrow. If your account allows more, open Senders & accounts, choose Edit on the account and change its daily limit, then carry on.",
+      "auth": "Paused: your email provider stopped accepting the password or key. Update it in Senders & accounts, then carry on.",
       "connection": "Paused: Postloom couldn't reach your email provider. Check your internet connection, then carry on.",
       "interrupted": "Postloom closed while sending. Check the emails below that may or may not have gone out, then carry on.",
       "sleep": "Paused while the computer was asleep. Sending carries on when it wakes up."
@@ -953,7 +993,8 @@
     "unfinishedBody": "“{{template}}” to {{file}}: {{count}} left to send.",
     "open": "Open",
     "exportReport": "Save a report",
-    "reportSaved": "Report saved as {{file}}."
+    "reportSaved": "Report saved as {{file}}.",
+    "openAccounts": "Open Senders & accounts"
   },
   "history": {
     "title": "History",

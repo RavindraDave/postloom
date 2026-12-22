@@ -66,6 +66,28 @@ describe('ipcContract', () => {
       }
     });
 
+    it('edits only what is given, and never the provider', () => {
+      const update = ipcContract['accounts:update'].input;
+      expect(update.parse({ id: 'a1', name: 'Renamed' })).toEqual({ id: 'a1', name: 'Renamed' });
+      expect(update.parse({ id: 'a1', provider: 'gmail', dailyLimit: null })).toEqual({
+        id: 'a1',
+        dailyLimit: null,
+      });
+      expect(
+        update.safeParse({ id: 'a1', dailyLimit: 2000, confirmLimitAboveProvider: true }).success,
+      ).toBe(true);
+      for (const bad of [
+        { dailyLimit: 0 },
+        { dailyLimit: 100_001 },
+        { delayMs: -1 },
+        { address: 'not an address' },
+        { host: 'evil.example/x' },
+        { confirmLimitAboveProvider: 'yes' },
+      ]) {
+        expect(update.safeParse({ id: 'a1', ...bad }).success).toBe(false);
+      }
+    });
+
     it('shows an older account whose sign-in name stood in for its address', () => {
       const listed = ipcContract['accounts:list'].output.safeParse([
         {
@@ -80,6 +102,7 @@ describe('ipcContract', () => {
           lastTestedAt: null,
           lastTestOk: null,
           senderCount: 0,
+          limitAboveProviderConfirmed: false,
         },
       ]);
       expect(listed.success).toBe(true);

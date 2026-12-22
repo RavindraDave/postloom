@@ -38,6 +38,7 @@ import {
 } from '../api/queries';
 import { ConnectAccount } from '../components/ConnectAccount';
 import { BrandLookCard } from '../components/BrandLookCard';
+import { EditAccountForm } from '../components/EditAccountForm';
 import { EmptyState } from '../components/EmptyState';
 import { FixPasswordForm } from '../components/FixPasswordForm';
 import { SignInPanel } from '../components/SignInPanel';
@@ -594,6 +595,9 @@ function AccountCard({ account }: { account: EmailAccountInfo }) {
       })
     : t('accounts.neverChecked');
   const actionError = testAccount.error ?? sendTest.error ?? deleteAccount.error;
+  const [editing, { open: openEdit, close: closeEdit }] = useDisclosure(false);
+  // Sending services have a key where others have a password.
+  const keyed = PROVIDER_PRESETS[account.provider].secret === 'key' ? 'Key' : '';
 
   return (
     <Paper
@@ -635,13 +639,13 @@ function AccountCard({ account }: { account: EmailAccountInfo }) {
           <Title order={3} size="h4">
             {account.auth !== 'password'
               ? t('signIn.againTitle', { name: account.name })
-              : account.hasPassword
-                ? t('accounts.fixTitle', { name: account.name })
-                : t('accounts.fixMissingTitle', { name: account.name })}
+              : t(`accounts.${account.hasPassword ? 'fixTitle' : 'fixMissingTitle'}${keyed}`, {
+                  name: account.name,
+                })}
           </Title>
           {account.auth === 'password' && (
             <Text size="sm" c="var(--pl-ink-soft)">
-              {account.hasPassword ? t('accounts.fixBody') : t('accounts.fixMissingBody')}
+              {t(`accounts.${account.hasPassword ? 'fixBody' : 'fixMissingBody'}${keyed}`)}
             </Text>
           )}
           {account.auth === 'password' ? (
@@ -712,6 +716,9 @@ function AccountCard({ account }: { account: EmailAccountInfo }) {
         >
           {t('accounts.sendTest')}
         </Button>
+        <Button variant="default" onClick={openEdit}>
+          {t('accounts.edit.action')}
+        </Button>
         <Button
           variant="subtle"
           color="red"
@@ -733,6 +740,28 @@ function AccountCard({ account }: { account: EmailAccountInfo }) {
           </Text>
         )}
       </Group>
+
+      <Modal
+        opened={editing}
+        onClose={closeEdit}
+        title={t('accounts.edit.title', { name: account.name })}
+        size="lg"
+      >
+        {/* Mounted afresh each time, so it always starts from the saved details. */}
+        {editing && (
+          <EditAccountForm
+            account={account}
+            onCancel={closeEdit}
+            onSaved={(saved) => {
+              closeEdit();
+              notifications.show({
+                message: t('accounts.edit.saved', { name: saved.name }),
+                color: 'green',
+              });
+            }}
+          />
+        )}
+      </Modal>
     </Paper>
   );
 }
