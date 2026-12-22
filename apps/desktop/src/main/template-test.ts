@@ -8,6 +8,7 @@ import {
 import { compileMjml } from '@postloom/email';
 import { loadSmtpConfig, type AccountDeps } from './accounts';
 import { inlineImagesFor, senderBrand } from './brand';
+import { assertNotOnDoNotEmailList } from './do-not-email';
 import { readDocument } from './documents';
 import type { IpcHandlers } from './ipc-router';
 
@@ -37,6 +38,7 @@ export function createTemplateTestHandler({
       const sender = await repos.senders.get(senderId);
       const account = await repos.accounts.get(sender.emailAccountId);
       const recipient = to ?? account.username;
+      await assertNotOnDoNotEmailList(repos, recipient);
 
       const brand = await senderBrand(repos, sender);
       const look = lookFromBrand(brand, sender.fromName, signatureFromStored(sender.signature));

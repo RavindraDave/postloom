@@ -381,6 +381,64 @@ export const sendProblemSchema = z.object({
   status: z.enum(['failed', 'uncertain', 'skipped']),
   /** A short reason code, shown in plain words (e.g. `rejected:550`). */
   errorCode: z.string().nullable(),
+  /** The row's addresses that could go on the "Do not email" list. */
+  addresses: z.array(z.string()).optional(),
+  /** True when every one of them is on it already. */
+  onDoNotEmailList: z.boolean().optional(),
+});
+
+// ---------------------------------------------------------- "Do not email" list
+
+/** Most text accepted when adding addresses in one go (about 3,000 addresses). */
+export const MAX_DO_NOT_EMAIL_TEXT = 100_000;
+export const MAX_DO_NOT_EMAIL_REASON = 200;
+/** Most entries of the list sent to the screen at a time. */
+export const MAX_DO_NOT_EMAIL_PAGE = 100;
+/** Most "not an address" pieces sent back after adding (the count is always exact). */
+export const MAX_NOT_VALID_SHOWN = 20;
+/** Most people shown when looking for someone in a send. */
+export const MAX_PEOPLE_FOUND = 20;
+
+export const doNotEmailEntrySchema = z.object({
+  email: z.string(),
+  /** Why, in the person's own words; may be empty. */
+  reason: z.string(),
+  addedAt: z.string(),
+});
+
+export const doNotEmailPageSchema = z.object({
+  entries: z.array(doNotEmailEntrySchema).max(MAX_DO_NOT_EMAIL_PAGE),
+  /** How many entries match the search (all of them when there is none). */
+  matching: z.number().int().min(0),
+  /** How many addresses are on the list altogether. */
+  total: z.number().int().min(0),
+});
+
+export const addDoNotEmailInputSchema = z.object({
+  /** One address or many, as typed or pasted. */
+  text: z.string().min(1).max(MAX_DO_NOT_EMAIL_TEXT),
+  // One line of plain text: line breaks become spaces.
+  reason: z
+    .string()
+    .max(MAX_DO_NOT_EMAIL_REASON)
+    .transform((value) => value.replace(/\s+/g, ' ').trim())
+    .optional(),
+});
+
+export const addDoNotEmailResultSchema = z.object({
+  added: z.number().int().min(0),
+  alreadyThere: z.number().int().min(0),
+  notValid: z.number().int().min(0),
+  /** The first few pieces that weren't addresses, as typed (shortened). */
+  notValidShown: z.array(z.string().max(100)).max(MAX_NOT_VALID_SHOWN),
+});
+
+export const sendPersonSchema = z.object({
+  rowNo: z.number().int(),
+  to: z.string(),
+  status: z.enum(['pending', 'sending', 'sent', 'failed', 'skipped', 'uncertain']),
+  addresses: z.array(z.string()),
+  onDoNotEmailList: z.boolean(),
 });
 
 export const backupSchema = z.object({
@@ -503,6 +561,24 @@ export const ipcContract = {
   },
   /** People not emailed, and why (failed, uncertain, left out). */
   'sends:problems': { input: byId, output: z.array(sendProblemSchema) },
+  /** People in a send whose address holds the typed text (to stop emailing one of them). */
+  'sends:findPeople': {
+    input: byId.extend({ search: z.string().trim().min(1).max(100) }),
+    output: z.array(sendPersonSchema).max(MAX_PEOPLE_FOUND),
+  },
+  /** The "Do not email" list, a page at a time, newest first. */
+  'suppression:list': {
+    input: z.object({
+      search: z.string().max(100),
+      offset: z.number().int().min(0).max(10_000_000),
+      limit: z.number().int().min(1).max(MAX_DO_NOT_EMAIL_PAGE),
+    }),
+    output: doNotEmailPageSchema,
+  },
+  /** Adds the addresses found in the text; says how many were new, there already, or not addresses. */
+  'suppression:add': { input: addDoNotEmailInputSchema, output: addDoNotEmailResultSchema },
+  /** Takes one address off the list, so the person can be emailed again. */
+  'suppression:remove': { input: z.object({ email: z.string().min(1).max(254) }), output: ok },
   /** One person's addresses and details, for the preview. */
   'recipients:row': {
     input: listChoicesSchema.extend({ rowNo: z.number().int().min(1) }),
@@ -607,6 +683,10 @@ export type ListCheck = z.infer<typeof listCheckSchema>;
 export type CheckListInput = z.infer<typeof checkListInputSchema>;
 export type SendSummary = z.infer<typeof sendSummarySchema>;
 export type SendProblem = z.infer<typeof sendProblemSchema>;
+export type SendPerson = z.infer<typeof sendPersonSchema>;
+export type DoNotEmailEntry = z.infer<typeof doNotEmailEntrySchema>;
+export type DoNotEmailPage = z.infer<typeof doNotEmailPageSchema>;
+export type AddDoNotEmailResult = z.infer<typeof addDoNotEmailResultSchema>;
 export type PauseReasonInfo = z.infer<typeof pauseReasonSchema>;
 export type BackupEntry = z.infer<typeof backupSchema>;
 export type Brand = z.infer<typeof brandSchema>;
@@ -664,6 +744,13 @@ export interface PostloomApi {
     resolveUncertain: Call<'sends:resolveUncertain'>;
     problems: Call<'sends:problems'>;
     exportReport: Call<'sends:exportReport'>;
+    findPeople: Call<'sends:findPeople'>;
+  };
+  /** The "Do not email" list. */
+  doNotEmail: {
+    list: Call<'suppression:list'>;
+    add: Call<'suppression:add'>;
+    remove: Call<'suppression:remove'>;
   };
   data: {
     backups: Call<'data:backups'>;

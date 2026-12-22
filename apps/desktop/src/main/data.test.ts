@@ -140,4 +140,17 @@ describe('your data', () => {
     expect(await handlers['data:clearHistory'](undefined)).toEqual({ deleted: 1 });
     expect((await repos.sends.list()).map((send) => send.id)).toEqual([paused]);
   });
+
+  it('keeps the "Do not email" list when History is cleared or runs out', async () => {
+    const handlers = createDataHandlers({ repos, store: fakeStore(), isSending: () => false });
+    await sendOn('2026-01-05T09:00:00.000Z', 'finished');
+    await repos.suppression.addMany(['p@example.com', 'q@example.com'], 'Asked');
+
+    expect(await applyHistoryRetention(repos, 30, new Date('2026-09-25T09:00:00.000Z'))).toBe(1);
+    await sendOn('2026-09-20T09:00:00.000Z', 'finished');
+    expect(await handlers['data:clearHistory'](undefined)).toEqual({ deleted: 1 });
+    // The promise outlives the record of the send it came from.
+    expect(await repos.suppression.count()).toBe(2);
+    expect(await repos.suppression.has('P@example.com')).toBe(true);
+  });
 });

@@ -58,6 +58,8 @@ export async function buildDiagnostics(repos: Repositories, inputs: DiagnosticsI
         })),
       ),
     },
+    // How long the "Do not email" list is, never who is on it.
+    doNotEmail: { count: await repos.suppression.count() },
     backups: inputs.backups,
   };
 }

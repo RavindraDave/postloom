@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
 import { HashRouter, Route, Routes } from 'react-router';
 import { AppLayout } from './layout/AppLayout';
+import { DoNotEmailPage } from './pages/DoNotEmailPage';
 import { HelpPage } from './pages/HelpPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { HomePage } from './pages/HomePage';
@@ -59,6 +60,7 @@ export function AppRoutes() {
         <Route path="senders" element={<SendersPage />} />
         <Route path="history" element={<HistoryPage />} />
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="settings/do-not-email" element={<DoNotEmailPage />} />
         <Route path="help" element={<HelpPage />} />
         <Route path="help/:topic" element={<HelpPage />} />
       </Route>

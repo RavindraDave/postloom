@@ -1,5 +1,5 @@
 import { AppError } from '@postloom/core';
-import type { SendSummary } from '@postloom/contracts';
+import { MAX_PEOPLE_FOUND, type SendSummary } from '@postloom/contracts';
 import type { PauseReason, Repositories, SendRecord } from '@postloom/db';
 import {
   emailAssetIds,
@@ -11,6 +11,7 @@ import { compileMjml } from '@postloom/email';
 import type { Progress, SendJob } from '@postloom/sending';
 import { loadSmtpConfig, type AccountDeps } from './accounts';
 import { inlineImagesFor, senderBrand } from './brand';
+import { doNotEmailState } from './do-not-email';
 import { readDocument } from './documents';
 import type { IpcHandlers } from './ipc-router';
 import { appSendingDefaults } from './preferences';
@@ -42,6 +43,7 @@ type SendHandlers = Pick<
   | 'sends:retryFailed'
   | 'sends:resolveUncertain'
   | 'sends:problems'
+  | 'sends:findPeople'
   | 'sends:exportReport'
 >;
 
@@ -269,20 +271,33 @@ export function createSendService(deps: SendServiceDeps) {
     },
 
     'sends:problems': async ({ id }) => {
-      const people = await repos.sends.recipients(id);
-      return people
-        .filter(
-          (person): person is typeof person & { status: 'failed' | 'uncertain' | 'skipped' } =>
-            person.status === 'failed' ||
-            person.status === 'uncertain' ||
-            person.status === 'skipped',
-        )
-        .map((person) => ({
-          rowNo: person.rowNo,
-          to: person.to.join(', '),
-          status: person.status,
-          errorCode: person.errorCode,
-        }));
+      const people = (await repos.sends.recipients(id)).filter(
+        (person): person is typeof person & { status: 'failed' | 'uncertain' | 'skipped' } =>
+          person.status === 'failed' ||
+          person.status === 'uncertain' ||
+          person.status === 'skipped',
+      );
+      const states = await doNotEmailState(repos, people);
+      return people.map((person, index) => ({
+        rowNo: person.rowNo,
+        to: person.to.join(', '),
+        status: person.status,
+        errorCode: person.errorCode,
+        ...states[index],
+      }));
+    },
+
+    'sends:findPeople': async ({ id, search }) => {
+      await repos.sends.get(id);
+      const people = await repos.sends.findPeople(id, search, MAX_PEOPLE_FOUND);
+      const states = await doNotEmailState(repos, people);
+      return people.map((person, index) => ({
+        rowNo: person.rowNo,
+        to: person.to.join(', '),
+        status: person.status,
+        addresses: states[index]?.addresses ?? [],
+        onDoNotEmailList: states[index]?.onDoNotEmailList ?? false,
+      }));
     },
   };
 

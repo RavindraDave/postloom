@@ -84,6 +84,22 @@ describe('backups', () => {
     await reopened.close();
   });
 
+  it('keeps the "Do not email" list in a backup, and brings it back on restore', async () => {
+    const { opened, repos, file } = await setup();
+    await repos.suppression.add('Ben@Example.com', 'Asked to stop');
+    const backup = opened.backupNow('manual');
+    await repos.suppression.remove('ben@example.com');
+    await repos.suppression.add('later@example.com', '');
+    await opened.close();
+
+    restoreBackup(file, backup, new Date('2026-09-24T12:00:00Z'));
+    const reopened = await openDatabase({ file, backupDir: join(file, '..', 'backups') });
+    expect(await createRepositories(reopened.db).suppression.list()).toEqual([
+      expect.objectContaining({ email: 'ben@example.com', reason: 'Asked to stop' }),
+    ]);
+    await reopened.close();
+  });
+
   it('refuses to restore a damaged backup', async () => {
     const { opened, file, backupDir } = await setup();
     await opened.close();

@@ -13,6 +13,7 @@ import { createAccountHandlers, type AccountDeps } from './accounts';
 import { createAssetHandlers, type AssetDeps } from './assets';
 import { applyHistoryRetention, createDataHandlers, type DataStore } from './data';
 import { buildDiagnostics } from './diagnostics';
+import { assertNotOnDoNotEmailList, createDoNotEmailHandlers } from './do-not-email';
 import { importDocumentFile } from './document-import';
 import { readDocument } from './documents';
 import { loadPreferences as loadSavedPreferences, PREFERENCES_KEY } from './preferences';
@@ -127,8 +128,19 @@ export function createMainServices({
 
   const loadPreferences = () => loadSavedPreferences(repos);
 
+  const accounts = createAccountHandlers({ repos, ...accountDeps });
+
   const handlers: IpcHandlers = {
-    ...createAccountHandlers({ repos, ...accountDeps }),
+    ...accounts,
+    // A test email is still an email: never to someone on the "Do not email" list.
+    'accounts:sendTestEmail': async (input) => {
+      await assertNotOnDoNotEmailList(
+        repos,
+        input.to ?? (await repos.accounts.get(input.id)).username,
+      );
+      return accounts['accounts:sendTestEmail'](input);
+    },
+    ...createDoNotEmailHandlers({ repos }),
     ...createAssetHandlers({
       repos,
       codec: codec ?? noPicker.codec,

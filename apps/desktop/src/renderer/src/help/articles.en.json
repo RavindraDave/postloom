@@ -204,6 +204,51 @@
       }
     ]
   },
+  "do-not-email": {
+    "title": "The “Do not email” list",
+    "summary": "People Postloom never sends to: adding them, taking them off, and what happens during a send.",
+    "sections": [
+      {
+        "heading": "What it is",
+        "body": [
+          "The “Do not email” list holds addresses Postloom never sends to: people who asked you to stop, and addresses that don't work. It applies to every send, whichever list, template or sender you use, and capital letters don't matter. You'll find it in Settings → “Do not email” list."
+        ]
+      },
+      {
+        "heading": "Adding people",
+        "body": [
+          "1. Open Settings, then Open the list.",
+          "2. Type an address, or paste several at once. One per line, or separated by commas, semicolons or spaces. Addresses copied from an email program, like Asha Kapoor <asha@example.com>, work too.",
+          "3. Add a note for yourself if you like, such as “Asked to stop”.",
+          "4. Choose Add to the list. Postloom says how many were added, how many were already there, and which pieces weren't email addresses."
+        ]
+      },
+      {
+        "heading": "From a send",
+        "body": [
+          "Open a send from History (or while it's going). Next to anyone who wasn't emailed there is Don't email again. To add someone whose email did go out, type part of their address under “Has someone asked not to be emailed?” and choose Don't email again next to them."
+        ]
+      },
+      {
+        "heading": "What happens when you send",
+        "body": [
+          "On the Check step, Postloom tells you how many people on your list of recipients are on the “Do not email” list and leaves them out. It looks again just before each email goes, so someone you add while a send is paused or half-way gets nothing more, and Carry on sending and Try the failed ones again skip them too. If a row has several addresses, only the ones on the list are taken off that email. A test email to an address on the list is refused."
+        ]
+      },
+      {
+        "heading": "Taking someone off",
+        "body": [
+          "Find them with Search the list and choose Take off the list. Postloom asks first, because from then on it can email them again. Only do this if they're happy to hear from you."
+        ]
+      },
+      {
+        "heading": "Where the list is kept",
+        "body": [
+          "The list stays on this computer, like everything else. It's included in backups, so it comes back when you restore one, and it stays when you clear History. Reports and diagnostics never include it."
+        ]
+      }
+    ]
+  },
   "your-data": {
     "title": "Backups and your data",
     "summary": "Where Postloom keeps things, and how to go back to an earlier day.",

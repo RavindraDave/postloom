@@ -55,6 +55,12 @@ const api: PostloomApi = {
     resolveUncertain: (input) => invoke('sends:resolveUncertain', input),
     problems: (input) => invoke('sends:problems', input),
     exportReport: (input) => invoke('sends:exportReport', input),
+    findPeople: (input) => invoke('sends:findPeople', input),
+  },
+  doNotEmail: {
+    list: (input) => invoke('suppression:list', input),
+    add: (input) => invoke('suppression:add', input),
+    remove: (input) => invoke('suppression:remove', input),
   },
   data: {
     backups: () => invoke('data:backups'),

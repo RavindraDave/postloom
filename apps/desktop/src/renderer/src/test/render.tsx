@@ -2,8 +2,10 @@ import { MantineProvider } from '@mantine/core';
 import { Notifications } from '@mantine/notifications';
 import {
   DEFAULT_PREFERENCES,
+  type DoNotEmailEntry,
   type EmailAccountInfo,
   type IpcResult,
+  type SendPerson,
   type SendSummary,
   type SenderInfo,
   type PostloomApi,
@@ -205,7 +207,16 @@ export function mockApi(overrides: DeepPartial<PostloomApi> = {}): PostloomApi {
       resolveUncertain: vi.fn(() => ok(sampleSend)),
       problems: vi.fn(() => ok([])),
       exportReport: vi.fn(() => ok({ saved: true, fileName: 'Payment reminder 2026-09-25.csv' })),
+      findPeople: vi.fn(() => ok([] as SendPerson[])),
       ...overrides.sends,
+    },
+    doNotEmail: {
+      list: vi.fn(() => ok({ entries: [] as DoNotEmailEntry[], matching: 0, total: 0 })),
+      add: vi.fn(() =>
+        ok({ added: 1, alreadyThere: 0, notValid: 0, notValidShown: [] as string[] }),
+      ),
+      remove: vi.fn(() => ok({ ok: true as const })),
+      ...overrides.doNotEmail,
     },
     data: {
       backups: vi.fn(() =>

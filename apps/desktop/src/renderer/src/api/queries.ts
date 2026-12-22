@@ -550,3 +550,76 @@ export function useClearHistory() {
     onSuccess: () => client.invalidateQueries({ queryKey: ['sends'] }),
   });
 }
+
+// -------------------------------------------------------- "Do not email" list
+
+/** Entries of the "Do not email" list shown on one page. */
+export const DO_NOT_EMAIL_PAGE_SIZE = 50;
+
+/** One page of the "Do not email" list (newest first), matching the search. */
+export function useDoNotEmailList(search: string, page: number) {
+  return useQuery({
+    queryKey: ['doNotEmail', 'list', search, page] as const,
+    queryFn: () =>
+      unwrap(
+        window.postloom.doNotEmail.list({
+          search,
+          offset: (page - 1) * DO_NOT_EMAIL_PAGE_SIZE,
+          limit: DO_NOT_EMAIL_PAGE_SIZE,
+        }),
+      ),
+    // Keep the rows on screen while the next page or search loads.
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** How many addresses are on the "Do not email" list. */
+export function useDoNotEmailCount() {
+  return useQuery({
+    queryKey: ['doNotEmail', 'count'] as const,
+    queryFn: async () =>
+      (await unwrap(window.postloom.doNotEmail.list({ search: '', offset: 0, limit: 1 }))).total,
+  });
+}
+
+/** After the list changes: the list itself, and every send's "on the list" marks. */
+function useDoNotEmailChanged() {
+  const client = useQueryClient();
+  return () =>
+    Promise.all([
+      client.invalidateQueries({ queryKey: ['doNotEmail'] }),
+      client.invalidateQueries({
+        predicate: ({ queryKey }) =>
+          queryKey[0] === 'sends' && (queryKey[2] === 'problems' || queryKey[2] === 'people'),
+      }),
+    ]);
+}
+
+/** Adds the addresses in the text (one or many) to the "Do not email" list. */
+export function useAddDoNotEmail() {
+  const changed = useDoNotEmailChanged();
+  return useMutation({
+    mutationFn: (input: { text: string; reason?: string }) =>
+      unwrap(window.postloom.doNotEmail.add(input)),
+    onSuccess: changed,
+  });
+}
+
+/** Takes an address off the "Do not email" list. */
+export function useRemoveDoNotEmail() {
+  const changed = useDoNotEmailChanged();
+  return useMutation({
+    mutationFn: (email: string) => unwrap(window.postloom.doNotEmail.remove({ email })),
+    onSuccess: changed,
+  });
+}
+
+/** People in a send whose address holds the typed text. */
+export function useSendPeople(id: string, search: string) {
+  return useQuery({
+    queryKey: ['sends', id, 'people', search] as const,
+    queryFn: () => unwrap(window.postloom.sends.findPeople({ id, search })),
+    enabled: search.length > 0,
+    placeholderData: keepPreviousData,
+  });
+}

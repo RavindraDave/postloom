@@ -139,7 +139,8 @@ export function createListService({
       0,
       dailyLimit - (await repos.usage.sentOn(account.id, todayUtc())),
     );
-    const doNotEmail = new Set((await repos.suppression.list()).map((entry) => entry.email));
+    // Only this list's addresses are looked up: the whole "Do not email" list can be long.
+    const doNotEmail = await repos.suppression.among(recipients.flatMap((person) => person.to));
 
     const result = checkRecipients({
       recipients,
