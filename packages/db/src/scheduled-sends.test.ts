@@ -110,6 +110,37 @@ describe('scheduled sends', () => {
     expect(await repos.sends.scheduled()).toEqual([]);
   });
 
+  it('makes a send already scheduled, in one go with its people', async () => {
+    const send = await repos.sends.create({
+      ...input,
+      settings: { ...input.settings, carryOn: true, startLocalTime: { hour: 14, minute: 30 } },
+      schedule: { scheduledFor: '2027-03-01T14:30:00+05:30', zone: KOLKATA },
+    });
+    expect(send).toMatchObject({
+      status: 'ready',
+      scheduledFor: NINE,
+      scheduledZone: KOLKATA,
+      missedAt: null,
+      settings: { carryOn: true },
+    });
+    expect(await repos.sends.counts(send.id)).toMatchObject({ pending: 3 });
+    expect((await repos.sends.dueSends(AFTER)).map((found) => found.id)).toEqual([send.id]);
+
+    // A time that isn't one: nothing at all is made.
+    await expect(
+      repos.sends.create({ ...input, schedule: { scheduledFor: 'whenever', zone: KOLKATA } }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    // Nor when the people can't be stored: no send without its people, scheduled or not.
+    await expect(
+      repos.sends.create({
+        ...input,
+        schedule: { scheduledFor: NINE, zone: KOLKATA },
+        recipients: [{ ...input.recipients[0]!, values: { loop: 1n as unknown as string } }],
+      }),
+    ).rejects.toThrow();
+    expect((await repos.sends.list()).map((found) => found.id)).toEqual([send.id]);
+  });
+
   it('schedules a send that has not started, with the choices made for it', async () => {
     const send = await scheduledSend('2027-03-01T14:30:00+05:30');
     expect(await repos.sends.get(send.id)).toMatchObject({

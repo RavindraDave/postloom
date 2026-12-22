@@ -210,3 +210,13 @@ export function toLocalTime(instantMs: number, zone: string): LocalTime {
   const { hour, minute } = toLocalDateTime(instantMs, zone);
   return { hour, minute };
 }
+
+/**
+ * Roughly how many days a send takes when an account may send `firstDay`
+ * more emails on the day it starts and `perDay` on each day after.
+ */
+export function daysToSend(count: number, firstDay: number, perDay: number): number {
+  const first = Math.max(0, Math.floor(firstDay));
+  if (count <= first) return 1;
+  return 1 + Math.ceil((count - first) / Math.max(1, Math.floor(perDay)));
+}

@@ -30,6 +30,8 @@ let delivered: OutgoingEmail[];
 let respond: (email: OutgoingEmail) => Error | null;
 let listText: string;
 let listFolder: string;
+/** Runs in the middle of the list check, to stand for time passing while it works. */
+let whileChecking: () => void;
 const notify = vi.fn<(title: string, body: string) => void>();
 
 /** One run of the app on the shared database. Killing it stands for a crash or a forced quit. */
@@ -88,7 +90,10 @@ function boot(): App {
         bytes: new TextEncoder().encode(listText),
         folder: listFolder,
       }),
-    todayUtc: () => new Date(nowMs).toISOString().slice(0, 10),
+    todayUtc: () => {
+      whileChecking();
+      return new Date(nowMs).toISOString().slice(0, 10);
+    },
     openMailer: () => mailer,
     notify,
     clock: {
@@ -120,6 +125,7 @@ beforeEach(async () => {
   repos = createRepositories(opened.db);
   nowMs = START;
   online = true;
+  whileChecking = () => undefined;
   delivered = [];
   respond = () => null;
   listFolder = mkdtempSync(join(tmpdir(), 'postloom-scheduled-'));
@@ -282,6 +288,35 @@ describe('scheduling a send', () => {
     // 30 days ahead is the furthest.
     const furthest = await create({ year: 2027, month: 3, day: 31, hour: 8, minute: 0 });
     expect((await record(furthest.id)).scheduledFor).toBe('2027-03-31T02:30:00.000Z');
+  });
+
+  it('leaves nothing behind when the time passes while the list is being checked', async () => {
+    const { sender } = await newAccount();
+    const input = await choices(sender.id, PEOPLE);
+    // Still to come when asked; past by the time everyone has been checked.
+    whileChecking = () => {
+      nowMs = NINE + 1;
+    };
+    await expect(
+      app.services.sends.schedules.create(input, { ...AT_NINE, carryOn: true }),
+    ).rejects.toMatchObject({ messageKey: 'errors.scheduleTimePast' });
+    await expect(
+      app.handlers['sends:schedule']({ ...input, when: AT_NINE, carryOn: false }),
+    ).rejects.toMatchObject({ messageKey: 'errors.scheduleTimePast' });
+    // No send at all: not scheduled, and not a stray one waiting with no time either.
+    expect(await repos.sends.list()).toEqual([]);
+    expect(await app.handlers['sends:list'](undefined)).toEqual([]);
+  });
+
+  it('is scheduled from the moment it exists, even if the app dies right after', async () => {
+    const { id } = await scheduled({ carryOn: true });
+    // Read straight after it was made, as a crash would leave it.
+    expect(await record(id)).toMatchObject({ status: 'ready', missedAt: null });
+    expect((await record(id)).scheduledFor).not.toBeNull();
+    nowMs = NINE;
+    await crashAndRestart();
+    await until(id, (send) => send.status === 'finished');
+    expect(sentTo()).toEqual(PEOPLE);
   });
 
   it('moves a time the clocks skip to the next real minute, in the zone picked', async () => {
@@ -1140,4 +1175,194 @@ describe('never twice', () => {
       }
     }
   }, 60_000);
+});
+
+describe('from the screen', () => {
+  it('offers tomorrow at 9:00 in the computer’s zone, and days up to 30 ahead', async () => {
+    expect(await app.handlers['sends:scheduleOptions'](undefined)).toEqual({
+      zone: KOLKATA,
+      suggested: { year: 2027, month: 3, day: 2, hour: 9, minute: 0 },
+      firstDay: '2027-03-01',
+      lastDay: '2027-03-31',
+    });
+  });
+
+  it('shows what a picked time comes to before anything is saved', async () => {
+    const preview = app.handlers['sends:previewTime'];
+    expect(await preview(AT_NINE)).toEqual({
+      problem: null,
+      scheduledFor: '2027-03-01T03:30:00.000Z',
+      local: AT_NINE.local,
+      zone: KOLKATA,
+      adjusted: 'none',
+    });
+    expect(await preview({ local: { ...AT_NINE.local, hour: 7 } })).toMatchObject({
+      problem: 'past',
+    });
+    expect(await preview({ local: { ...AT_NINE.local, month: 5 } })).toMatchObject({
+      problem: 'tooFar',
+    });
+    expect(await preview({ local: { ...AT_NINE.local, month: 2, day: 30 } })).toEqual({
+      problem: 'invalid',
+      scheduledFor: null,
+      local: null,
+      zone: KOLKATA,
+      adjusted: 'none',
+    });
+    expect(await preview({ local: AT_NINE.local, zone: 'Mars/Olympus' })).toMatchObject({
+      problem: 'invalid',
+    });
+    // The clocks skip 01:30 in London on 28 March 2027, and repeat 01:30 on... not within 30 days.
+    expect(
+      await preview({
+        local: { year: 2027, month: 3, day: 28, hour: 1, minute: 30 },
+        zone: 'Europe/London',
+      }),
+    ).toEqual({
+      problem: null,
+      scheduledFor: '2027-03-28T01:00:00.000Z',
+      local: { year: 2027, month: 3, day: 28, hour: 2, minute: 0 },
+      zone: 'Europe/London',
+      adjusted: 'skipped',
+    });
+    // 7 March 2027 in Santiago... a repeated time: Sydney, 4 April, is too far; use Lord Howe? Also April.
+    nowMs = Date.parse('2027-10-20T00:00:00Z');
+    expect(
+      await preview({
+        local: { year: 2027, month: 10, day: 31, hour: 1, minute: 30 },
+        zone: 'Europe/London',
+      }),
+    ).toMatchObject({
+      problem: null,
+      scheduledFor: '2027-10-31T00:30:00.000Z',
+      adjusted: 'repeated',
+    });
+    expect(await repos.sends.list()).toEqual([]);
+  });
+
+  it('schedules, shows where the send stands, changes the time and cancels', async () => {
+    const { sender } = await newAccount();
+    const input = await choices(sender.id, PEOPLE);
+    const made = await app.handlers['sends:schedule']({ ...input, when: AT_NINE, carryOn: true });
+    expect(made).toMatchObject({
+      status: 'ready',
+      schedule: 'scheduled',
+      scheduledFor: '2027-03-01T03:30:00.000Z',
+      scheduledZone: KOLKATA,
+      carryOn: true,
+      running: false,
+      counts: { pending: 3, sent: 0 },
+    });
+
+    const moved = await app.handlers['sends:changeTime']({
+      id: made.id,
+      when: { local: { ...AT_NINE.local, hour: 10 }, zone: 'UTC' },
+    });
+    expect(moved).toMatchObject({
+      schedule: 'scheduled',
+      scheduledFor: '2027-03-01T10:00:00.000Z',
+      scheduledZone: 'UTC',
+    });
+    await expect(
+      app.handlers['sends:changeTime']({
+        id: made.id,
+        when: { local: { ...AT_NINE.local, hour: 1 } },
+      }),
+    ).rejects.toMatchObject({ messageKey: 'errors.scheduleTimePast' });
+
+    // Switching carry-on off doesn't take a first start away.
+    expect(await app.handlers['sends:setCarryOn']({ id: made.id, carryOn: false })).toMatchObject({
+      schedule: 'scheduled',
+      carryOn: false,
+      status: 'ready',
+    });
+
+    await at(NINE + 12 * HOUR);
+    expect(await app.handlers['sends:get']({ id: made.id })).toMatchObject({
+      schedule: 'missed',
+      scheduledFor: '2027-03-01T10:00:00.000Z',
+    });
+    expect(await app.handlers['sends:cancelSchedule']({ id: made.id })).toMatchObject({
+      status: 'stopped',
+      schedule: null,
+      scheduledFor: null,
+    });
+    expect(delivered).toEqual([]);
+  });
+
+  it('says a held send is on hold, and why', async () => {
+    const { id, sender } = await scheduled();
+    await app.handlers['senders:update']({ id: sender.id, fromAddress: 'new@example.com' });
+    await at(NINE);
+    expect(await app.handlers['sends:get']({ id })).toMatchObject({
+      status: 'paused',
+      pauseReason: 'changed',
+      schedule: 'onHold',
+    });
+    expect(await app.handlers['sends:heldBecause']({ id })).toEqual({
+      senderChanged: true,
+      attachments: [],
+    });
+  });
+
+  it('a send started now carries on by itself only with the choice, and can be switched', async () => {
+    const { account, sender } = await newAccount();
+    await app.handlers['senders:update']({ id: sender.id, delayMs: 600_000 });
+    const started = await app.handlers['sends:start']({
+      ...(await choices(sender.id, PEOPLE)),
+      carryOn: true,
+    });
+    expect(started).toMatchObject({ carryOn: true, schedule: null });
+    await vi.waitFor(() => {
+      expect(delivered).toHaveLength(1);
+    });
+    await app.handlers['sends:pause']({ id: started.id });
+    await until(started.id, (send) => send.status === 'paused');
+    await app.handlers['accounts:update']({ id: account.id, dailyLimit: 1 });
+    await app.handlers['senders:update']({ id: sender.id, delayMs: 0 });
+    await app.handlers['sends:resume']({ id: started.id });
+    await until(started.id, (send) => send.pauseReason === 'dailyLimit');
+    // Started at 08:00 in Kolkata (the computer's zone): 08:00 the next day.
+    expect(await app.handlers['sends:get']({ id: started.id })).toMatchObject({
+      schedule: 'carryingOn',
+      scheduledFor: '2027-03-02T02:30:00.000Z',
+    });
+    expect(notify).not.toHaveBeenCalled();
+
+    // "Don't carry on", then back on: the time goes and comes back.
+    expect(
+      await app.handlers['sends:setCarryOn']({ id: started.id, carryOn: false }),
+    ).toMatchObject({ schedule: null, scheduledFor: null, status: 'paused', carryOn: false });
+    expect(await app.handlers['sends:setCarryOn']({ id: started.id, carryOn: true })).toMatchObject(
+      { schedule: 'carryingOn', scheduledFor: '2027-03-02T02:30:00.000Z' },
+    );
+
+    await app.handlers['accounts:update']({ id: account.id, dailyLimit: 50 });
+    await at(Date.parse('2027-03-02T02:30:00Z'));
+    // It started again by itself (the wait between emails stays as the send was made with).
+    await vi.waitFor(() => {
+      expect(delivered).toHaveLength(2);
+    });
+    await app.handlers['sends:stop']({ id: started.id });
+    await until(started.id, (send) => send.status === 'stopped');
+    expect(sentTo()).toEqual(PEOPLE.slice(0, 2));
+  });
+
+  it('a list longer than the day allows can be scheduled: the limit is not a mistake', async () => {
+    const { account, sender } = await newAccount();
+    await app.handlers['accounts:update']({ id: account.id, dailyLimit: 2 });
+    const input = await choices(sender.id, PEOPLE);
+    const check = await app.handlers['recipients:check'](input);
+    expect(check.problems.find((problem) => problem.id === 'overDailyLimit')).toMatchObject({
+      severity: 'worthALook',
+      rows: [4],
+      values: { count: 3, remaining: 2, perDay: 2, days: 2 },
+    });
+    const made = await app.handlers['sends:schedule']({ ...input, when: AT_NINE, carryOn: true });
+    await at(NINE);
+    await until(made.id, (send) => send.status === 'paused');
+    await at(NINE + DAY);
+    await until(made.id, (send) => send.status === 'finished');
+    expect(sentTo()).toEqual(PEOPLE);
+  });
 });

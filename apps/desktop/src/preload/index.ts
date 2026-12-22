@@ -46,6 +46,13 @@ const api: PostloomApi = {
   },
   sends: {
     start: (input) => invoke('sends:start', input),
+    schedule: (input) => invoke('sends:schedule', input),
+    scheduleOptions: () => invoke('sends:scheduleOptions'),
+    previewTime: (input) => invoke('sends:previewTime', input),
+    changeTime: (input) => invoke('sends:changeTime', input),
+    cancelSchedule: (input) => invoke('sends:cancelSchedule', input),
+    setCarryOn: (input) => invoke('sends:setCarryOn', input),
+    heldBecause: (input) => invoke('sends:heldBecause', input),
     get: (input) => invoke('sends:get', input),
     list: () => invoke('sends:list'),
     pause: (input) => invoke('sends:pause', input),

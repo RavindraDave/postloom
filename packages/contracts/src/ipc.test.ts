@@ -25,6 +25,37 @@ describe('ipcContract', () => {
     expect(schema.safeParse({ mjml: '<mjml></mjml>' }).success).toBe(true);
   });
 
+  it('takes only a real-looking date, time and zone name for a scheduled send', () => {
+    const when = ipcContract['sends:previewTime'].input;
+    const local = { year: 2027, month: 3, day: 1, hour: 9, minute: 0 };
+    expect(when.safeParse({ local }).success).toBe(true);
+    expect(when.safeParse({ local, zone: 'America/Argentina/Buenos_Aires' }).success).toBe(true);
+    expect(when.safeParse({ local, zone: 'Etc/GMT+5' }).success).toBe(true);
+    // Not a place for free text, a path or a clock of the screen's own.
+    for (const zone of ['', 'Asia/Kolkata; rm', '../etc/passwd', 'a b', 'x'.repeat(65)]) {
+      expect(when.safeParse({ local, zone }).success).toBe(false);
+    }
+    for (const wrong of [
+      { ...local, month: 13 },
+      { ...local, day: 0 },
+      { ...local, hour: 24 },
+      { ...local, minute: 60 },
+      { ...local, hour: 9.5 },
+      { ...local, year: '2027' },
+    ]) {
+      expect(when.safeParse({ local: wrong }).success).toBe(false);
+    }
+
+    const id = '11111111-1111-4111-8111-111111111111';
+    expect(ipcContract['sends:changeTime'].input.safeParse({ id }).success).toBe(false);
+    expect(ipcContract['sends:setCarryOn'].input.safeParse({ id, carryOn: 'yes' }).success).toBe(
+      false,
+    );
+    expect(ipcContract['sends:scheduleOptions'].input.safeParse({ zone: 'UTC' }).success).toBe(
+      false,
+    );
+  });
+
   it('rejects unexpected input for channels without input', () => {
     expect(ipcContract['app:getInfo'].input.safeParse({ path: '/etc/passwd' }).success).toBe(false);
   });

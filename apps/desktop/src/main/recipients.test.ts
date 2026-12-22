@@ -200,7 +200,10 @@ describe('checking everyone', () => {
     await repos.usage.add(account.id, TODAY, 3);
     const result = await run();
     expect(result).toMatchObject({ dailyLimit: 5, remainingToday: 2 });
-    expect(result.problems.find((p) => p.id === 'overDailyLimit')?.severity).toBe('mustFix');
+    expect(result.problems.find((p) => p.id === 'overDailyLimit')).toMatchObject({
+      severity: 'worthALook',
+      values: { remaining: 2, perDay: 5 },
+    });
   });
 
   it('gives one person’s addresses and details for the preview', async () => {

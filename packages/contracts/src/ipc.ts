@@ -396,6 +396,72 @@ export const pauseReasonSchema = z.enum([
 
 const countSchema = z.number().int().min(0);
 
+// ---------------------------------------------------------- Scheduled sends
+
+/** A date and time as read off a clock on the wall (`month` is 1-12). */
+export const localDateTimeSchema = z.object({
+  year: z.number().int().min(1970).max(9999),
+  month: z.number().int().min(1).max(12),
+  day: z.number().int().min(1).max(31),
+  hour: z.number().int().min(0).max(23),
+  minute: z.number().int().min(0).max(59),
+});
+
+/** When a send should start by itself: a clock time, in a time zone (the computer's when left out). */
+export const scheduleChoiceSchema = z.object({
+  local: localDateTimeSchema,
+  /** An IANA time zone name, e.g. `Asia/Kolkata`. */
+  zone: z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(/^[A-Za-z0-9_+\-/]+$/)
+    .optional(),
+});
+
+/** What the "Send later" picker starts with. */
+export const scheduleOptionsSchema = z.object({
+  /** The computer's time zone. */
+  zone: z.string(),
+  /** A time to offer first: tomorrow at 9:00. */
+  suggested: localDateTimeSchema,
+  /** The first and last day that can be picked (`YYYY-MM-DD`, on the computer's clock). */
+  firstDay: z.string(),
+  lastDay: z.string(),
+});
+
+/** What a picked time comes to, shown before anything is saved. */
+export const scheduleTimePreviewSchema = z.object({
+  /** Why this time can't be used, if it can't. */
+  problem: z.enum(['invalid', 'past', 'tooFar']).nullable(),
+  /** The moment (ISO, UTC), when the time is real. */
+  scheduledFor: z.string().nullable(),
+  /** What the clock in that zone shows then. */
+  local: localDateTimeSchema.nullable(),
+  zone: z.string(),
+  /**
+   * `skipped`: the clocks go forward over the time picked, so the next real
+   * minute is used. `repeated`: the clocks go back and the time happens
+   * twice; the first is used.
+   */
+  adjusted: z.enum(['none', 'skipped', 'repeated']),
+});
+
+/** Why a scheduled send is on hold. */
+export const holdReasonsSchema = z.object({
+  /** The sender's From address changed, or the sender now uses another Email Account. */
+  senderChanged: z.boolean(),
+  /** People whose files to attach are missing, private or too big, by spreadsheet row. */
+  attachments: z
+    .array(
+      z.object({
+        rowNo: z.number().int(),
+        problem: z.enum(['attachmentMissing', 'attachmentBlocked', 'attachmentTooBig']),
+      }),
+    )
+    .max(25_000),
+});
+
 export const sendSummarySchema = z.object({
   id: idSchema,
   status: z.enum(['draft', 'ready', 'sending', 'paused', 'stopped', 'finished']),
@@ -421,6 +487,20 @@ export const sendSummarySchema = z.object({
   createdAt: z.string(),
   startedAt: z.string().nullable(),
   finishedAt: z.string().nullable(),
+  /**
+   * Where a send that starts by itself stands, or null for any other send.
+   * `scheduled`: set to start later. `carryingOn`: reached the daily limit
+   * and starts again by itself. `missed`: its time passed without it
+   * starting, and it waits for an answer. `onHold`: it found something
+   * changed when it was about to start, and waits to be looked at.
+   */
+  schedule: z.enum(['scheduled', 'carryingOn', 'missed', 'onHold']).nullable(),
+  /** When it starts by itself next (ISO, UTC); kept on a missed send to say when it was due. */
+  scheduledFor: z.string().nullable(),
+  /** The time zone that time was picked in. */
+  scheduledZone: z.string().nullable(),
+  /** Whether the person chose, for this send, that it carries on by itself after the daily limit. */
+  carryOn: z.boolean(),
 });
 
 export const sendProblemSchema = z.object({
@@ -586,7 +666,33 @@ export const ipcContract = {
   /** Checks everyone before sending (and remembers the column choices). */
   'recipients:check': { input: checkListInputSchema, output: listCheckSchema },
   /** Starts sending to everyone who passed the check. */
-  'sends:start': { input: checkListInputSchema, output: sendSummarySchema },
+  'sends:start': {
+    input: checkListInputSchema.extend({
+      /** Carry on by itself the next day after the daily limit; never assumed. */
+      carryOn: z.boolean().optional(),
+    }),
+    output: sendSummarySchema,
+  },
+  /** Makes a send that starts by itself at the time picked ("Send later"). */
+  'sends:schedule': {
+    input: checkListInputSchema.extend({ when: scheduleChoiceSchema, carryOn: z.boolean() }),
+    output: sendSummarySchema,
+  },
+  /** The computer's time zone and a first time to offer in the picker. */
+  'sends:scheduleOptions': { input: z.undefined(), output: scheduleOptionsSchema },
+  /** What a picked time comes to (and whether it can be used), before saving. */
+  'sends:previewTime': { input: scheduleChoiceSchema, output: scheduleTimePreviewSchema },
+  /** "Change the time", and "Pick a new time" for a missed send. */
+  'sends:changeTime': {
+    input: byId.extend({ when: scheduleChoiceSchema }),
+    output: sendSummarySchema,
+  },
+  /** Takes the time away: a send that never started is stopped; one paused at the limit stays paused. */
+  'sends:cancelSchedule': { input: byId, output: sendSummarySchema },
+  /** Whether this send carries on by itself after the daily limit. */
+  'sends:setCarryOn': { input: byId.extend({ carryOn: z.boolean() }), output: sendSummarySchema },
+  /** Why a send on hold was held, worked out afresh. */
+  'sends:heldBecause': { input: byId, output: holdReasonsSchema },
   'sends:get': { input: byId, output: sendSummarySchema },
   /** Recent sends, newest first. */
   'sends:list': { input: z.undefined(), output: z.array(sendSummarySchema) },
@@ -730,6 +836,11 @@ export type RecipientProblemInfo = z.infer<typeof recipientProblemSchema>;
 export type ListCheck = z.infer<typeof listCheckSchema>;
 export type CheckListInput = z.infer<typeof checkListInputSchema>;
 export type SendSummary = z.infer<typeof sendSummarySchema>;
+export type LocalDateTimeInfo = z.infer<typeof localDateTimeSchema>;
+export type ScheduleChoice = z.infer<typeof scheduleChoiceSchema>;
+export type ScheduleOptions = z.infer<typeof scheduleOptionsSchema>;
+export type ScheduleTimePreview = z.infer<typeof scheduleTimePreviewSchema>;
+export type HoldReasonsInfo = z.infer<typeof holdReasonsSchema>;
 export type SendProblem = z.infer<typeof sendProblemSchema>;
 export type SendPerson = z.infer<typeof sendPersonSchema>;
 export type DoNotEmailEntry = z.infer<typeof doNotEmailEntrySchema>;
@@ -783,6 +894,13 @@ export interface PostloomApi {
   };
   sends: {
     start: Call<'sends:start'>;
+    schedule: Call<'sends:schedule'>;
+    scheduleOptions: Call<'sends:scheduleOptions'>;
+    previewTime: Call<'sends:previewTime'>;
+    changeTime: Call<'sends:changeTime'>;
+    cancelSchedule: Call<'sends:cancelSchedule'>;
+    setCarryOn: Call<'sends:setCarryOn'>;
+    heldBecause: Call<'sends:heldBecause'>;
     get: Call<'sends:get'>;
     list: Call<'sends:list'>;
     pause: Call<'sends:pause'>;

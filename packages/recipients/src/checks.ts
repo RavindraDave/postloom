@@ -1,4 +1,4 @@
-import { applyDoNotEmail } from '@postloom/core';
+import { applyDoNotEmail, daysToSend } from '@postloom/core';
 import type { FieldMap } from './mapping';
 import type { Recipient } from './recipients';
 
@@ -44,6 +44,8 @@ export interface CheckInput {
   doNotEmail: Set<string>;
   /** How many more emails the account may send today. */
   remainingToday: number;
+  /** How many the account may send on a full day (today's figure when left out). */
+  dailyLimit?: number | undefined;
   /** Rows the person chose to leave out. */
   skipRows: Set<number>;
   /** Send only once to an address that appears in several rows. */
@@ -132,12 +134,21 @@ export function checkRecipients(input: CheckInput): CheckResult {
   if (noAddress.length) problems.push({ id: 'noAddress', severity: 'mustFix', rows: noAddress });
   if (invalid.length) problems.push({ id: 'invalidAddress', severity: 'mustFix', rows: invalid });
 
+  // More than today allows is not a mistake: the send stops at the limit and
+  // carries on another day, by itself if the person chooses that (ADR 0009).
   if (toSend.length > input.remainingToday) {
+    const remaining = Math.max(0, input.remainingToday);
+    const perDay = Math.max(1, input.dailyLimit ?? remaining);
     problems.push({
       id: 'overDailyLimit',
-      severity: 'mustFix',
-      rows: toSend.slice(input.remainingToday).map((recipient) => recipient.rowNo),
-      values: { count: toSend.length, remaining: Math.max(0, input.remainingToday) },
+      severity: 'worthALook',
+      rows: toSend.slice(remaining).map((recipient) => recipient.rowNo),
+      values: {
+        count: toSend.length,
+        remaining,
+        perDay,
+        days: daysToSend(toSend.length, remaining, perDay),
+      },
     });
   }
 

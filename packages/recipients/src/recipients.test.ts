@@ -285,14 +285,27 @@ describe('checking everyone before sending', () => {
     expect(result.problems.some((problem) => problem.id === 'emptyDetail')).toBe(false);
   });
 
-  it('stops before going over today’s limit', () => {
+  it('says when the list is longer than today allows, and how many days it takes', () => {
     const result = checkRecipients(input({ remainingToday: 1, skipRows: new Set([5, 6]) }));
     expect(result.problems).toContainEqual({
       id: 'overDailyLimit',
-      severity: 'mustFix',
+      // Worth a look, not a mistake: the send stops at the limit and carries on another day.
+      severity: 'worthALook',
       rows: [3],
-      values: { count: 2, remaining: 1 },
+      values: { count: 2, remaining: 1, perDay: 1, days: 2 },
     });
+    const roomier = checkRecipients(
+      input({ remainingToday: 0, dailyLimit: 5, skipRows: new Set([5, 6]) }),
+    );
+    expect(roomier.problems.find((problem) => problem.id === 'overDailyLimit')).toMatchObject({
+      rows: [2, 3],
+      values: { count: 2, remaining: 0, perDay: 5, days: 2 },
+    });
+    expect(
+      checkRecipients(input({ remainingToday: 2, skipRows: new Set([5, 6]) })).problems.some(
+        (problem) => problem.id === 'overDailyLimit',
+      ),
+    ).toBe(false);
   });
 
   it('mentions very large sends', () => {

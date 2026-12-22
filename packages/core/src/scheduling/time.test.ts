@@ -4,6 +4,7 @@ import {
   carryOnTime,
   checkScheduleTime,
   classifyDue,
+  daysToSend,
   isLocalDateTime,
   isTimeZone,
   SCHEDULE_FURTHEST_DAYS,
@@ -425,6 +426,28 @@ describe('toLocalTime', () => {
       minute: 0,
     });
     expect(toLocalTime(utc('2027-07-15T23:05Z'), 'Europe/London')).toEqual({ hour: 0, minute: 5 });
+  });
+});
+
+describe('daysToSend', () => {
+  it('is one day when everyone fits in what is left today', () => {
+    expect(daysToSend(0, 0, 450)).toBe(1);
+    expect(daysToSend(120, 120, 450)).toBe(1);
+    expect(daysToSend(1, 450, 450)).toBe(1);
+  });
+
+  it('counts the first day, then full days', () => {
+    expect(daysToSend(121, 120, 450)).toBe(2);
+    expect(daysToSend(570, 120, 450)).toBe(2);
+    expect(daysToSend(571, 120, 450)).toBe(3);
+    // Nothing left today: the first day sends nobody.
+    expect(daysToSend(450, 0, 450)).toBe(2);
+    expect(daysToSend(900, 450, 450)).toBe(2);
+  });
+
+  it('never divides by nothing', () => {
+    expect(daysToSend(3, -5, 0)).toBe(4);
+    expect(daysToSend(3, 1.9, 1.9)).toBe(3);
   });
 });
 

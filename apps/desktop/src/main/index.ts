@@ -31,6 +31,7 @@ import { loadPreferences } from './preferences';
 import { createSecretVault } from './secrets';
 import { oauthClients, type OAuthSettings } from './oauth';
 import { createProcessRunner } from './send-runner';
+import { testClock } from './test-clock';
 import type { SendService } from './sends';
 import { createUpdateChecker, RELEASES_API } from './updates';
 import {
@@ -217,7 +218,8 @@ void app.whenReady().then(async () => {
     notify: (title, body) => {
       if (Notification.isSupported()) new Notification({ title, body }).show();
     },
-    clock: { online: () => net.isOnline() },
+    // Tests may set the time scheduled sends go by; never in a packaged build.
+    clock: { online: () => net.isOnline(), ...testClock(process.env, app.isPackaged) },
   });
   sendService = services.sends;
   // History older than the person's setting is removed at start-up.

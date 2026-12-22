@@ -94,6 +94,12 @@ export interface NewSend {
   sourceFileName: string;
   sourceFileSha256: string;
   mapping: unknown;
+  /**
+   * Makes the send already scheduled, in the same committed change as the
+   * send and its people: there is never a send that was meant to be
+   * scheduled and isn't.
+   */
+  schedule?: SendSchedule | undefined;
   recipients: {
     rowNo: number;
     to: string[];
@@ -214,6 +220,7 @@ export function createSendRepository(db: Kysely<Database>, now: () => string, ne
     async create(input: NewSend): Promise<SendRecord> {
       const id = newId();
       const at = now();
+      const scheduledFor = input.schedule ? isoInstant(input.schedule.scheduledFor) : null;
       await db.transaction().execute(async (trx) => {
         await trx
           .insertInto('sends')
@@ -229,8 +236,8 @@ export function createSendRepository(db: Kysely<Database>, now: () => string, ne
             column_mapping_json: JSON.stringify(input.mapping),
             status: 'ready',
             pause_reason: null,
-            scheduled_for: null,
-            scheduled_zone: null,
+            scheduled_for: scheduledFor,
+            scheduled_zone: input.schedule?.zone ?? null,
             missed_at: null,
             created_at: at,
             started_at: null,

@@ -2,7 +2,9 @@ import {
   AppError,
   carryOnTime,
   checkScheduleTime,
+  SCHEDULE_FURTHEST_DAYS,
   toInstant,
+  toLocalDateTime,
   toLocalTime,
   type LocalDateTime,
 } from '@postloom/core';
@@ -81,7 +83,10 @@ export interface HoldReasons {
   /** The sender's From address changed, or the sender moved to another Email Account. */
   senderChanged: boolean;
   /** People whose files to attach are missing, private or too big, by spreadsheet row. */
-  attachments: { rowNo: number; problem: string }[];
+  attachments: {
+    rowNo: number;
+    problem: 'attachmentMissing' | 'attachmentBlocked' | 'attachmentTooBig';
+  }[];
 }
 
 type SendHandlers = Pick<
@@ -97,6 +102,13 @@ type SendHandlers = Pick<
   | 'sends:problems'
   | 'sends:findPeople'
   | 'sends:exportReport'
+  | 'sends:schedule'
+  | 'sends:scheduleOptions'
+  | 'sends:previewTime'
+  | 'sends:changeTime'
+  | 'sends:cancelSchedule'
+  | 'sends:setCarryOn'
+  | 'sends:heldBecause'
 >;
 
 /** Sends shown in the recent list. */
@@ -149,7 +161,8 @@ export function createSendService(deps: SendServiceDeps) {
       );
     }
     if (result.status === 'paused' && result.reason !== 'user' && result.reason !== 'sleep') {
-      if (result.reason === 'dailyLimit' && counts.pending > 0 && (await carryOn(sendId))) return;
+      if (result.reason === 'dailyLimit' && counts.pending > 0 && (await setToCarryOn(sendId)))
+        return;
       deps.notify?.('Sending paused', 'Open Postloom to see why and carry on.');
     }
   };
@@ -161,7 +174,7 @@ export function createSendService(deps: SendServiceDeps) {
    * sign-in, a hold or an interruption always waits for the person
    * (ADR 0009 §6).
    */
-  const carryOn = async (sendId: string): Promise<boolean> => {
+  const setToCarryOn = async (sendId: string): Promise<boolean> => {
     const send = await repos.sends.get(sendId);
     if (send.settings.carryOn !== true) return false;
     const zone = send.scheduledZone ?? clock.timeZone();
@@ -171,6 +184,15 @@ export function createSendService(deps: SendServiceDeps) {
     const next = carryOnTime(clock.now(), time, zone);
     if (next === null) return false;
     return repos.sends.carryOnAt(sendId, { scheduledFor: new Date(next).toISOString(), zone });
+  };
+
+  /** Where a send that starts by itself stands (see `sendSummarySchema.schedule`). */
+  const scheduleState = (send: SendRecord): SendSummary['schedule'] => {
+    if (send.status === 'paused' && send.pauseReason === 'changed') return 'onHold';
+    if (send.scheduledFor === null) return null;
+    if (send.missedAt !== null) return 'missed';
+    if (send.status === 'ready') return 'scheduled';
+    return send.status === 'paused' ? 'carryingOn' : null;
   };
 
   const nameOf = async (lookup: () => Promise<{ name: string }>) =>
@@ -199,6 +221,10 @@ export function createSendService(deps: SendServiceDeps) {
       createdAt: send.createdAt,
       startedAt: send.startedAt,
       finishedAt: send.finishedAt,
+      schedule: scheduleState(send),
+      scheduledFor: send.scheduledFor,
+      scheduledZone: send.scheduledZone,
+      carryOn: send.settings.carryOn === true,
     };
   };
   const summaryOf = async (id: string) => summary(await repos.sends.get(id));
@@ -272,9 +298,13 @@ export function createSendService(deps: SendServiceDeps) {
       try {
         await checkAttachments(person.attachments);
       } catch (error) {
+        const code = error instanceof BuildError ? error.code : '';
         attachments.push({
           rowNo: person.rowNo,
-          problem: error instanceof BuildError ? error.code : 'attachmentMissing',
+          problem:
+            code === 'attachmentBlocked' || code === 'attachmentTooBig'
+              ? code
+              : 'attachmentMissing',
         });
       }
     }
@@ -353,13 +383,24 @@ export function createSendService(deps: SendServiceDeps) {
   };
 
   /** Makes a send from a checked list: the template and the people are fixed from here on. */
-  const createSend = async (input: Parameters<SendHandlers['sends:start']>[0]) => {
+  const createSend = async (
+    input: Parameters<SendHandlers['sends:start']>[0],
+    when?: ScheduleChoice,
+  ) => {
+    // A wrong time is refused before any work is done.
+    if (when) momentOf(when);
     const checked = await deps.lists.check(input);
     if (checked.problems.some((problem) => problem.severity === 'mustFix')) {
       throw fail('errors.sendHasProblems');
     }
     if (checked.toSend.length === 0) throw fail('errors.sendNobody');
     const { fileName, sha256 } = deps.lists.file(input.token);
+    // Worked out again now that the list is checked (that can take a while),
+    // and before anything is stored: a time that has passed meanwhile leaves
+    // nothing behind. The send is then stored already scheduled, in one
+    // committed change, so there is never a send that was meant to be
+    // scheduled and isn't, whatever fails or crashes around it.
+    const moment = when ? momentOf(when) : undefined;
     const version = await repos.templates.snapshot(input.templateId, `Sent to ${fileName}`);
     const reasons = new Map(checked.leftOut.map((row) => [row.rowNo, row.reason]));
     const account = checked.account;
@@ -372,7 +413,17 @@ export function createSendService(deps: SendServiceDeps) {
         delayMs:
           checked.sender.delayMs ?? account.delayMs ?? (await appSendingDefaults(repos)).delayMs,
         dailyLimit: checked.dailyLimit,
+        // The person's choice for this send; never assumed.
+        ...(input.carryOn !== undefined && { carryOn: input.carryOn }),
+        // A send started now carries on at the time of day it was started.
+        ...(input.carryOn === true &&
+          !moment && { startLocalTime: toLocalTime(clock.now(), clock.timeZone()) }),
+        ...(moment && {
+          fromAddress: checked.sender.fromAddress,
+          startLocalTime: moment.startLocalTime,
+        }),
       },
+      schedule: moment?.schedule,
       sourceFileName: fileName,
       sourceFileSha256: sha256,
       mapping: { sheet: input.sheet, columns: input.mapping, fields: input.fieldMap },
@@ -392,15 +443,77 @@ export function createSendService(deps: SendServiceDeps) {
         skipped: reasons.get(person.rowNo),
       })),
     });
-    return { send, sender: checked.sender };
+    return send;
   };
 
   const handlers: SendHandlers = {
     'sends:start': async (input) => {
-      const { send } = await createSend(input);
+      const send = await createSend(input);
       await begin(send.id);
       return summaryOf(send.id);
     },
+
+    'sends:schedule': async ({ when, ...input }) => summaryOf((await createSend(input, when)).id),
+
+    'sends:scheduleOptions': () => {
+      const zone = clock.timeZone();
+      const now = clock.now();
+      const today = toLocalDateTime(now, zone);
+      const day = (local: LocalDateTime) =>
+        `${String(local.year).padStart(4, '0')}-${String(local.month).padStart(2, '0')}-${String(local.day).padStart(2, '0')}`;
+      const tomorrow = new Date(Date.UTC(today.year, today.month - 1, today.day + 1));
+      return Promise.resolve({
+        zone,
+        suggested: {
+          year: tomorrow.getUTCFullYear(),
+          month: tomorrow.getUTCMonth() + 1,
+          day: tomorrow.getUTCDate(),
+          hour: 9,
+          minute: 0,
+        },
+        firstDay: day(today),
+        lastDay: day(toLocalDateTime(now + SCHEDULE_FURTHEST_DAYS * 24 * 60 * 60_000, zone)),
+      });
+    },
+
+    'sends:previewTime': (choice) => {
+      const zone = choice.zone ?? clock.timeZone();
+      const found = toInstant(choice.local, zone);
+      if (!found) {
+        return Promise.resolve({
+          problem: 'invalid' as const,
+          scheduledFor: null,
+          local: null,
+          zone,
+          adjusted: 'none' as const,
+        });
+      }
+      const check = checkScheduleTime(clock.now(), found.instantMs);
+      return Promise.resolve({
+        problem: check === 'ok' ? null : check,
+        scheduledFor: new Date(found.instantMs).toISOString(),
+        local: found.local,
+        zone,
+        adjusted: found.adjusted,
+      });
+    },
+
+    'sends:changeTime': async ({ id, when }) => {
+      await schedules.changeTime(id, when);
+      return summaryOf(id);
+    },
+
+    'sends:cancelSchedule': async ({ id }) => {
+      await schedules.cancel(id);
+      return summaryOf(id);
+    },
+
+    'sends:setCarryOn': async ({ id, carryOn: chosen }) => {
+      await schedules.setCarryOn(id, chosen);
+      return summaryOf(id);
+    },
+
+    'sends:heldBecause': ({ id }) => schedules.heldBecause(id),
 
     'sends:get': ({ id }) => summaryOf(id),
 
@@ -508,16 +621,8 @@ export function createSendService(deps: SendServiceDeps) {
       input: Parameters<SendHandlers['sends:start']>[0],
       choice: ScheduleChoice & { carryOn: boolean },
     ): Promise<SendSummary> {
-      // Checked before the send is made, so a wrong time leaves nothing behind.
-      momentOf(choice);
-      const { send, sender } = await createSend(input);
-      const { schedule, startLocalTime } = momentOf(choice);
-      await repos.sends.schedule(send.id, schedule, {
-        carryOn: choice.carryOn,
-        fromAddress: sender.fromAddress,
-        startLocalTime,
-      });
-      return summaryOf(send.id);
+      const { carryOn: chosen, ...when } = choice;
+      return summaryOf((await createSend({ ...input, carryOn: chosen }, when)).id);
     },
     /** "Change the time", and "Pick a new time" for a missed send. */
     async changeTime(id: string, choice: ScheduleChoice): Promise<void> {
@@ -538,7 +643,12 @@ export function createSendService(deps: SendServiceDeps) {
     /** "Don't carry on" (and back): whether this send carries on by itself after the daily limit. */
     async setCarryOn(id: string, carryOn: boolean): Promise<void> {
       await repos.sends.setCarryOn(id, carryOn);
-      if (!carryOn) await repos.sends.cancel(id);
+      const send = await repos.sends.get(id);
+      const atLimit = send.status === 'paused' && send.pauseReason === 'dailyLimit';
+      // Only what carrying on had scheduled is taken away, never a first start.
+      if (!carryOn && atLimit) await repos.sends.cancel(id);
+      // Chosen while already stopped at the limit: it carries on from now.
+      if (carryOn && atLimit && send.scheduledFor === null) await setToCarryOn(id);
     },
     /** Why a send on hold was held, worked out afresh ("I've fixed it, check again"). */
     async heldBecause(id: string): Promise<HoldReasons> {

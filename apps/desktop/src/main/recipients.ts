@@ -142,6 +142,7 @@ export function createListService({
       fieldMap: input.fieldMap,
       doNotEmail,
       remainingToday,
+      dailyLimit,
       skipRows: new Set(input.skipRows),
       sendDuplicatesOnce: input.sendDuplicatesOnce,
     });
