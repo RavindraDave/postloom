@@ -32,4 +32,11 @@ describe('send control', () => {
     expect(control.requested()).toBe('stop');
     vi.useRealTimers();
   });
+
+  it('keeps a pause the person asked for when the computer goes to sleep', () => {
+    const control = createControl();
+    control.pause('user');
+    control.pause('sleep');
+    expect(control.requested()).toBe('user');
+  });
 });

@@ -248,6 +248,24 @@ describe('sending engine', () => {
     expect(h.sleeps).toEqual([1000]);
   });
 
+  it('remembers which of a row’s addresses were refused when others were not', async () => {
+    const send = await makeSend(2);
+    const { run } = harness(send.id, (_, call) => ({
+      messageId: '',
+      accepted: [],
+      rejected: call === 1 ? ['CARL@example.com'] : [],
+    }));
+    await opened.db
+      .updateTable('send_recipients')
+      .set({ cc: 'dee@example.com, carl@example.com' })
+      .execute();
+    expect(await run()).toMatchObject({ status: 'finished' });
+    expect(await repos.sends.recipients(send.id)).toMatchObject([
+      { status: 'sent', errorCode: 'partly:3' },
+      { status: 'sent', errorCode: null },
+    ]);
+  });
+
   it('pauses when the password stops working, keeping the person in the queue', async () => {
     const send = await makeSend(2);
     const h = harness(send.id, () => smtpError({ code: 'EAUTH', responseCode: 535 }));

@@ -357,11 +357,12 @@ export function createSendRepository(db: Kysely<Database>, now: () => string, ne
       return result.numUpdatedRows > 0n;
     },
 
-    markSent: (recipientId: Id, messageId: string) =>
+    /** `note`: a short code when the email didn't reach every address in the row. */
+    markSent: (recipientId: Id, messageId: string, note?: string) =>
       setRecipient(recipientId, ['sending'], {
         status: 'sent',
         message_id: messageId.slice(0, 500),
-        error_code: null,
+        error_code: note ?? null,
       }),
     markFailed: (recipientId: Id, errorCode: string) =>
       setRecipient(recipientId, ['sending'], { status: 'failed', error_code: errorCode }),
@@ -457,13 +458,12 @@ export function createSendRepository(db: Kysely<Database>, now: () => string, ne
     /**
      * Deletes finished and stopped sends (and their people) created before
      * `before`, or all of them when `before` is null. Sends still going,
-     * paused or waiting are never deleted.
+     * paused or waiting are never deleted. Returns the ids of those deleted.
      */
-    async deleteFinished(before: string | null): Promise<number> {
+    async deleteFinished(before: string | null): Promise<Id[]> {
       let query = db.deleteFrom('sends').where('status', 'in', ['finished', 'stopped']);
       if (before) query = query.where('created_at', '<', before);
-      const result = await query.executeTakeFirst();
-      return Number(result.numDeletedRows);
+      return (await query.returning('id').execute()).map((send) => send.id);
     },
 
     /**
@@ -580,8 +580,11 @@ export function createSendRepository(db: Kysely<Database>, now: () => string, ne
       return result.numUpdatedRows > 0n;
     },
 
-    /** Changes whether this send carries on by itself after the daily limit ("Don't carry on"). */
-    async setCarryOn(id: Id, carryOn: boolean): Promise<void> {
+    /**
+     * Changes whether this send carries on by itself after the daily limit
+     * ("Don't carry on"). `fromAddress` is recorded if the send has none yet.
+     */
+    async setCarryOn(id: Id, carryOn: boolean, fromAddress?: string): Promise<void> {
       await db.transaction().execute(async (trx) => {
         const row = await trx
           .selectFrom('sends')
@@ -592,7 +595,13 @@ export function createSendRepository(db: Kysely<Database>, now: () => string, ne
         const settings = JSON.parse(row.resolved_settings_json) as SendSettings;
         await trx
           .updateTable('sends')
-          .set({ resolved_settings_json: JSON.stringify({ ...settings, carryOn }) })
+          .set({
+            resolved_settings_json: JSON.stringify({
+              ...(fromAddress && { fromAddress }),
+              ...settings,
+              carryOn,
+            }),
+          })
           .where('id', '=', id)
           .execute();
       });

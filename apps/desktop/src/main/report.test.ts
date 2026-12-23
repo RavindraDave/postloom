@@ -58,6 +58,13 @@ describe('reports', () => {
     expect(csv.startsWith('\uFEFF')).toBe(true);
   });
 
+  it('names the addresses an email was refused for when others in the row got it', () => {
+    const csv = buildReport([
+      person({ cc: ['ben@example.com', 'gone@example.com'], errorCode: 'partly:3' }),
+    ]);
+    expect(csv).toContain('Sent,Refused for gone@example.com,');
+  });
+
   it('explains refusals Postloom recognises', () => {
     expect(reasonWords('noSuchPerson:550')).toBe(
       "The address doesn't exist or can't receive email (550)",

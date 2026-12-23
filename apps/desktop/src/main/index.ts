@@ -18,7 +18,7 @@ import {
 } from 'electron';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { readFile, stat, writeFile } from 'node:fs/promises';
+import { readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
 import { join } from 'node:path';
 import { serveAppProtocol, registerAppScheme, type AssetReader } from './app-protocol';
@@ -29,6 +29,7 @@ import { MAX_SPREADSHEET_BYTES } from '@postloom/recipients';
 import { databaseLocation, openAppDatabase, restorePendingBackup } from './database';
 import { applyHistoryRetention } from './data';
 import { createBackground, type Background, type TrayModel } from './background';
+import { createFileReader } from './file-reader';
 import { createMainServices } from './handlers';
 import { registerIpcHandlers } from './ipc-router';
 import { loadPreferences } from './preferences';
@@ -409,6 +410,14 @@ void app.whenReady().then(async () => {
     pickImageFile,
     pickDocumentPath,
     pickSpreadsheetFile,
+    reader: createFileReader(
+      () =>
+        utilityProcess.fork(join(import.meta.dirname, 'reader.js'), [], {
+          serviceName: 'Postloom reading a file',
+        }),
+      // End-to-end tests don't wait a minute; never honoured when installed.
+      app.isPackaged ? undefined : Number(process.env['POSTLOOM_TEST_READ_TIMEOUT']) || undefined,
+    ),
     createSendRunner: (events, renewAccessToken) =>
       createProcessRunner(
         {
@@ -649,8 +658,8 @@ async function pickSpreadsheetFile(): Promise<(PickedFile & { folder: string }) 
   return {
     name: basename(path),
     bytes: new Uint8Array(await readFile(path)),
-    // Relative attachment paths in the list start from its folder.
-    folder: dirname(path),
+    // Relative attachment paths in the list start from its folder: its real one, as it is now.
+    folder: await realpath(dirname(path)),
   };
 }
 

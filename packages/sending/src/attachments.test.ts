@@ -53,7 +53,8 @@ describe('reading attachments at send time', () => {
     mkdirSync(join(dir, '.ssh'));
     writeFileSync(join(dir, '.ssh', 'id_rsa'), 'secret');
     symlinkSync(join(dir, '.ssh', 'id_rsa'), join(dir, 'invoice.pdf'));
-    expect(await failure([join(dir, 'invoice.pdf')])).toBe('attachmentBlocked');
+    // The shortcut isn't even followed.
+    expect(await failure([join(dir, 'invoice.pdf')])).toBe('attachmentMoved');
     expect(await failure([join(dir, '.ssh', 'id_rsa')])).toBe('attachmentBlocked');
   });
 

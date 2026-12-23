@@ -17,7 +17,7 @@ export const MAX_ROWS = 20_000;
 /** No mail merge needs more columns, and every row gets all of them. */
 export const MAX_COLUMNS = 500;
 /** What an Excel file may unpack to, and how many places its cells may span. */
-const XLSX_LIMITS = { maxTotalBytes: 300 * 1024 * 1024, maxXmlBytes: 150 * 1024 * 1024 };
+const XLSX_LIMITS = { maxTotalBytes: 300 * 1024 * 1024, maxPartBytes: 150 * 1024 * 1024 };
 const MAX_XLSX_PLACES = 12_000_000;
 
 /**
@@ -70,8 +70,8 @@ async function readXlsx(bytes: Uint8Array): Promise<SheetTable[]> {
 /** Refuses sheets that are too long or wide before the reader builds them. */
 function checkSheets(files: Record<string, Uint8Array>): void {
   let places = 0;
-  for (const [name, content] of Object.entries(files)) {
-    if (!/\.xml$/i.test(name)) continue;
+  // Every part, whatever its name: the file itself says which ones are sheets.
+  for (const content of Object.values(files)) {
     const xml = new TextDecoder().decode(content);
     if (!xml.includes('sheetData')) continue;
     const extent = sheetExtent(xml);
@@ -121,8 +121,16 @@ function timeText(value: Date): string | null {
 
 function readCsv(bytes: Uint8Array): string[][] {
   const text = decodeText(bytes);
-  const result = Papa.parse<string[]>(text, { skipEmptyLines: 'greedy' });
-  return limitRows(result.data.map((row) => row.map((cell) => cell.trim())));
+  const rows: string[][] = [];
+  Papa.parse<string[]>(text, {
+    skipEmptyLines: 'greedy',
+    // Row by row, so a file with far too many is given up on early.
+    step: ({ data }, parser) => {
+      rows.push(data.map((cell) => cell.trim()));
+      if (rows.length > MAX_ROWS + 50) parser.abort();
+    },
+  });
+  return limitRows(rows);
 }
 
 /** CSV files come as UTF-8 (with or without BOM) or UTF-16 from Excel's "Unicode text". */

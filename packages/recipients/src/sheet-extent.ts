@@ -10,6 +10,12 @@ export interface SheetExtent {
   places: number;
 }
 
+const NOT_TAGS = [
+  ['<!--', '-->'],
+  ['<![CDATA[', ']]>'],
+  ['<?', '?>'],
+] as const;
+
 /**
  * How far a worksheet's cells reach, read from its XML without building any
  * of it. The Excel reader fills in every empty row and cell up to the
@@ -28,6 +34,15 @@ export function sheetExtent(xml: string): SheetExtent | null {
   };
 
   for (let at = xml.indexOf('<'); at !== -1; at = xml.indexOf('<', at)) {
+    // Not tags: what is inside them must neither count nor hide what follows.
+    const closing = NOT_TAGS.find(([opening]) => xml.startsWith(opening, at))?.[1];
+    if (closing) {
+      const end = xml.indexOf(closing, at);
+      if (end === -1) return null;
+      at = end + closing.length;
+      continue;
+    }
+    if (xml.startsWith('<!', at)) return null; // Declarations: Excel never writes them.
     const tag = readTag(xml, at + 1);
     if (!tag) return null; // Never closed.
     at = tag.end;

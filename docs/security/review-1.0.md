@@ -96,6 +96,42 @@ each with a test unless noted:
 | Low | The new-version link could leave the project's pages through `..` | Worked out as a browser would, then checked |
 | Low | A version tag could build code that was never reviewed, and package code ran with permission to change the release | The tag must be on `main`; a separate job, which runs no project code, attaches the files. Checked by reading; first used at the next release |
 
+### Third pass, deeper
+
+With those fixed, the same method went on to the screens, the fixes themselves,
+every way into the app, what happens over the whole life of sends, passwords
+and backups, and the libraries that read Word and CSV files. No high or critical
+findings. Fixed, each with a test unless noted:
+
+| Severity | Problem | Fix |
+|---|---|---|
+| Medium | A trusted attachment folder that was later replaced by a shortcut passed its trust on to wherever that led | Only the real folder that was approved is trusted (`main/attachment-files.ts`) |
+| Low | After restoring a backup, people a send had emailed since then counted as not emailed yet | They are marked "may or may not have been sent", so sending again is the person's choice; today's count and newer "Do not email" entries are kept too (`db/backups.ts`) |
+| Low | The database kept aside by a restore still held the encrypted passwords | Removed from it |
+| Low | History cleared after a send finished stayed in backups made while it was going out | Cleared by which sends they are, not by how the backup had them; the person is told about any backup that couldn't be changed |
+| Low | On Windows, a shortcut in a folder could lead to another computer and hand it the user's sign-in | Shortcuts are read, never followed, until it's known where they lead. Tested with Windows path rules, not against a real file server |
+| Low | A file swapped between Check and Send, or for a moment while being read, could be sent from a folder nobody was shown | Sending needs the folders the person saw; the open file must be the one at that place |
+| Low | "Trust these folders" could trust a folder no longer on the screen | Only folders that are named by the screen and were shown |
+| Low | A send paused or stopped around the computer's sleep could start again on waking | Only a send still paused for sleep carries on |
+| Low | A send started by hand could carry on the next day from an address its sender had been changed to since | Held and asked about, like a scheduled send |
+| Low | Editing an account just as a send read its password could pair the new password with the old server | Checked again after reading |
+| Low | A trusted attachment folder couldn't be seen or taken back | Listed in Settings → Your data, with "Stop trusting" |
+| Not security | An email refused for some of a row's addresses, but taken for others, was reported as sent to all | Those addresses are listed as not emailed, and named in the saved report |
+| Low | Several test emails asked for at once could all pass the daily limit | One at a time per account |
+| Low | The limits on Word and Excel files could be avoided by renaming a part or hiding it behind a comment, and a Word file could bring its own conversion rules | Limits go by content, not name; such rules are ignored |
+| Low | A harmful file could still find some way to keep the app busy | Word files and spreadsheets are read in a process of their own, ended after a minute (`main/file-reader.ts`) |
+| Not certain | Other people with an account on the computer reading the database relied on the folder above it alone | The database and backups are the user's only |
+
+One reported way to freeze the app, a slow text pattern in the Word library, is
+real in Node.js but not in the version of the engine Postloom ships.
+
+The small weaknesses that were left were also read together, and no way to join
+them into an attack was found.
+
+**Not covered:** the public vulnerability database OSV couldn't be reached, so
+known problems in packages were checked with npm's database only (none found).
+Twelve of the eighteen suggested "whole life" reviews were not run.
+
 ## Accepted risks
 
 | Risk | Why accepted | What lowers it |

@@ -46,6 +46,8 @@ const api: PostloomApi = {
     check: (input) => invoke('recipients:check', input),
     row: (input) => invoke('recipients:row', input),
     approveFolders: (input) => invoke('recipients:approveFolders', input),
+    trustedFolders: () => invoke('recipients:trustedFolders'),
+    forgetFolder: (input) => invoke('recipients:forgetFolder', input),
   },
   sends: {
     start: (input) => invoke('sends:start', input),

@@ -223,6 +223,8 @@ export function mockApi(overrides: DeepPartial<PostloomApi> = {}): PostloomApi {
         });
       }),
       approveFolders: vi.fn(() => ok({ ok: true as const })),
+      trustedFolders: vi.fn(() => ok({ folders: [] })),
+      forgetFolder: vi.fn(() => ok({ ok: true as const })),
       ...overrides.recipients,
     },
     sends: {
@@ -292,7 +294,7 @@ export function mockApi(overrides: DeepPartial<PostloomApi> = {}): PostloomApi {
       ),
       restore: vi.fn(() => ok({ ok: true as const })),
       openFolder: vi.fn(() => ok({ ok: true as const })),
-      clearHistory: vi.fn(() => ok({ deleted: 3 })),
+      clearHistory: vi.fn(() => ok({ deleted: 3, copiesLeft: 0 })),
       ...overrides.data,
     },
     settings: {

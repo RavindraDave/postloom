@@ -35,8 +35,13 @@ export default defineConfig({
     build: {
       externalizeDeps: { exclude: workspacePackages },
       rollupOptions: {
-        // The sending engine runs in its own utility process (PLAN.md §9).
-        input: { index: 'src/main/index.ts', sender: 'src/sender/index.ts' },
+        // The sending engine, and reading Word and Excel files, run in their own
+        // utility processes (PLAN.md §9).
+        input: {
+          index: 'src/main/index.ts',
+          sender: 'src/sender/index.ts',
+          reader: 'src/reader/index.ts',
+        },
       },
     },
   },

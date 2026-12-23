@@ -138,9 +138,9 @@ describe('your data', () => {
     expect(store.openFolder).toHaveBeenCalled();
     await sendOn('2026-09-20T09:00:00.000Z', 'finished');
     const paused = await sendOn('2026-09-21T09:00:00.000Z', 'paused');
-    expect(await handlers['data:clearHistory'](undefined)).toEqual({ deleted: 1 });
+    expect(await handlers['data:clearHistory'](undefined)).toEqual({ deleted: 1, copiesLeft: 0 });
     // Backups and older databases are cleared too.
-    expect(store.finishClearingHistory).toHaveBeenCalledWith(null);
+    expect(store.finishClearingHistory).toHaveBeenCalledWith(null, [expect.any(String)]);
     expect((await repos.sends.list()).map((send) => send.id)).toEqual([paused]);
   });
 
@@ -153,7 +153,7 @@ describe('your data', () => {
       await applyHistoryRetention(repos, 30, fakeStore(), new Date('2026-09-25T09:00:00.000Z')),
     ).toBe(1);
     await sendOn('2026-09-20T09:00:00.000Z', 'finished');
-    expect(await handlers['data:clearHistory'](undefined)).toEqual({ deleted: 1 });
+    expect(await handlers['data:clearHistory'](undefined)).toEqual({ deleted: 1, copiesLeft: 0 });
     // The promise outlives the record of the send it came from.
     expect(await repos.suppression.count()).toBe(2);
     expect(await repos.suppression.has('P@example.com')).toBe(true);

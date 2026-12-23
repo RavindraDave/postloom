@@ -209,7 +209,10 @@ describe('SendPage', () => {
       screen.getByRole('button', { name: 'These are fine, trust these folders' }),
     );
     await waitFor(() => {
-      expect(api.recipients.approveFolders).toHaveBeenCalledWith({ token: SAMPLE_LIST.token });
+      expect(api.recipients.approveFolders).toHaveBeenCalledWith({
+        token: SAMPLE_LIST.token,
+        folders: expect.arrayContaining([expect.any(String)]) as string[],
+      });
     });
   });
 

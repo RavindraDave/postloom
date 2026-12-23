@@ -156,6 +156,15 @@ describe('email accounts', () => {
     expect(send.mock.calls[1]?.[1].to).toEqual(['friend@example.com']);
   });
 
+  it('keeps to the daily limit when many test emails are asked for at once', async () => {
+    const { id } = await handlers['accounts:create'](gmail);
+    await handlers['accounts:update']({ id, dailyLimit: 2 });
+    const asked = Array.from({ length: 6 }, () => handlers['accounts:sendTestEmail']({ id }));
+    const results = await Promise.allSettled(asked);
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(2);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
   it('counts test emails towards the daily limit, and stops at it', async () => {
     const { id } = await handlers['accounts:create'](gmail);
     await handlers['accounts:update']({ id, dailyLimit: 2 });
@@ -454,6 +463,22 @@ describe('email accounts', () => {
       const edited = await handlers['accounts:update']({ id, dailyLimit: 20_000 });
       expect(edited).toMatchObject({ dailyLimit: 20_000, limitAboveProviderConfirmed: false });
     });
+  });
+
+  it('never sends what is saved now to a server the account has just moved away from', async () => {
+    const account = await handlers['accounts:create'](gmail);
+    verify.mockClear();
+    const getSecret = repos.accounts.getSecret.bind(repos.accounts);
+    vi.spyOn(repos.accounts, 'getSecret').mockImplementation(async (id) => {
+      await repos.accounts.update(
+        id,
+        { host: 'smtp.new.example.com' },
+        new TextEncoder().encode('sealed:for the new server'),
+      );
+      return getSecret(id);
+    });
+    await handlers['accounts:test']({ id: account.id }).catch(() => undefined);
+    expect(verify).not.toHaveBeenCalled();
   });
 
   it('explains when the saved password is missing', async () => {

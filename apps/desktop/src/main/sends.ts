@@ -26,7 +26,7 @@ import { readDocument, unsubscribeAddress } from './documents';
 import type { IpcHandlers } from './ipc-router';
 import { appSendingDefaults } from './preferences';
 import type { ListService } from './recipients';
-import { buildReport } from './report';
+import { buildReport, refusedAddresses } from './report';
 import { createScheduler, type ScheduledStart } from './scheduler';
 import type { RunnerEvents, RunnerResult, SendRunner } from './send-runner';
 
@@ -157,6 +157,8 @@ export function createSendService(deps: SendServiceDeps) {
     accountOfStarting.delete(id);
     askedWhileStarting.delete(id);
   };
+  /** From when the computer goes to sleep until it wakes. */
+  let asleep = false;
   /** Sends that ended a moment ago, until what comes next for them is saved. */
   const finishing = new Set<string>();
   /** Set while Postloom is closing (`now`), or the computer may be shutting down (`maybe`). */
@@ -182,6 +184,14 @@ export function createSendService(deps: SendServiceDeps) {
 
   const finished = async (sendId: string, result: RunnerResult) => {
     if (result.status === 'crashed') await repos.sends.recoverSend(sendId);
+    if (result.status !== 'paused' || result.reason !== 'sleep') {
+      // It ended for another reason just as the computer went to sleep: waking doesn't restart it.
+      sleeping.delete(sendId);
+    } else if (!asleep && sleeping.delete(sendId)) {
+      // Its last email took until after waking.
+      await begin(sendId);
+      return;
+    }
     const counts = await repos.sends.counts(sendId);
     if (result.status === 'finished') {
       deps.notify?.(
@@ -460,6 +470,10 @@ export function createSendService(deps: SendServiceDeps) {
       throw fail('errors.sendHasProblems');
     }
     if (checked.toSend.length === 0) throw fail('errors.sendNobody');
+    // Only from folders the person was shown; a file may have been replaced by a shortcut since.
+    if (!deps.lists.wereShown(input.token, checked.attachments.outsideFolders)) {
+      throw fail('errors.attachmentsChanged');
+    }
     const { fileName, sha256 } = deps.lists.file(input.token);
     // Worked out again now that the list is checked (that can take a while),
     // and before anything is stored: a time that has passed meanwhile leaves
@@ -484,8 +498,9 @@ export function createSendService(deps: SendServiceDeps) {
         // A send started now carries on at the time of day it was started.
         ...(input.carryOn === true &&
           !moment && { startLocalTime: toLocalTime(clock.now(), clock.timeZone()) }),
+        // What it was checked with: if it changes, a start by itself is held.
+        fromAddress: checked.sender.fromAddress,
         ...(moment && {
-          fromAddress: checked.sender.fromAddress,
           startLocalTime: moment.startLocalTime,
         }),
       },
@@ -595,7 +610,10 @@ export function createSendService(deps: SendServiceDeps) {
     },
 
     'sends:pause': async ({ id }) => {
-      if (!runner.pause(id, 'user')) askWhileStarting(id, 'user');
+      if (!runner.pause(id, 'user') && !askWhileStarting(id, 'user') && sleeping.delete(id)) {
+        // Paused for sleep already: now it stays paused until the person carries on.
+        await repos.sends.setStatus(id, 'paused', 'user');
+      }
       return summaryOf(id);
     },
 
@@ -655,11 +673,19 @@ export function createSendService(deps: SendServiceDeps) {
 
     'sends:problems': async ({ id }) => {
       const people = (await repos.sends.recipients(id)).filter(
-        (person): person is typeof person & { status: 'failed' | 'uncertain' | 'skipped' } =>
+        (
+          person,
+        ): person is typeof person & { status: 'failed' | 'uncertain' | 'skipped' | 'sent' } =>
           person.status === 'failed' ||
           person.status === 'uncertain' ||
-          person.status === 'skipped',
+          person.status === 'skipped' ||
+          refusedAddresses(person).length > 0,
       );
+      // Sent, but not to everyone in the row: only those it was refused for.
+      for (const [index, person] of people.entries()) {
+        if (person.status !== 'sent') continue;
+        people[index] = { ...person, to: refusedAddresses(person), cc: [], bcc: [] };
+      }
       const states = await doNotEmailState(repos, people);
       return people.map((person, index) => ({
         rowNo: person.rowNo,
@@ -718,8 +744,9 @@ export function createSendService(deps: SendServiceDeps) {
     },
     /** "Don't carry on" (and back): whether this send carries on by itself after the daily limit. */
     async setCarryOn(id: string, carryOn: boolean): Promise<void> {
-      await repos.sends.setCarryOn(id, carryOn);
       const send = await repos.sends.get(id);
+      const sender = carryOn ? await repos.senders.get(send.senderProfileId) : null;
+      await repos.sends.setCarryOn(id, carryOn, sender?.fromAddress);
       const atLimit = send.status === 'paused' && send.pauseReason === 'dailyLimit';
       // Only what carrying on had scheduled is taken away, never a first start.
       if (!carryOn && atLimit) await repos.sends.cancel(id);
@@ -753,6 +780,7 @@ export function createSendService(deps: SendServiceDeps) {
     scheduler,
     /** Pauses every running send (the computer is going to sleep, or the app is quitting). */
     pauseAll(reason: PauseReason) {
+      if (reason === 'sleep') asleep = true;
       for (const id of runner.running()) {
         if (reason === 'sleep') sleeping.add(id);
         runner.pause(id, reason);
@@ -761,13 +789,20 @@ export function createSendService(deps: SendServiceDeps) {
     },
     /** Carries on with sends paused for sleep. */
     async wake() {
-      const ids = [...sleeping];
-      sleeping.clear();
+      asleep = false;
       // Slept and woke while being got ready: those simply go on.
       for (const [id, asked] of askedWhileStarting) {
         if (asked === 'sleep') askedWhileStarting.delete(id);
       }
-      for (const id of ids) await begin(id).catch(() => undefined);
+      // One by one, each still waiting when its turn comes: it may be stopped or
+      // paused while the ones before it are got ready.
+      for (const id of [...sleeping]) {
+        // Still finishing the email it was on: it carries on once that is done.
+        if (runner.isRunning(id) || finishing.has(id)) continue;
+        const send = await repos.sends.get(id).catch(() => null);
+        const waiting = send?.status === 'paused' && send.pauseReason === 'sleep';
+        if (sleeping.delete(id) && waiting) await begin(id).catch(() => undefined);
+      }
       // Sends interrupted by sleep get their accounts back first; then what became due meanwhile.
       await scheduler.check();
     },

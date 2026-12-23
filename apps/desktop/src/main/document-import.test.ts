@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, posix, win32 } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { zipSync } from 'fflate';
-import { makeDocx } from '../../e2e/docx';
+import { makeDocx, makeWordFile } from '../../e2e/docx';
 import { makePng } from '../../e2e/png';
 import { importDocumentFile, pictureFilePath } from './document-import';
 import type { CodecImage, ImageCodec } from './images';
@@ -58,6 +58,17 @@ describe('importing a Word document', () => {
     await expect(importDocumentFile(file, { repos, codec })).rejects.toMatchObject({
       messageKey: 'errors.wordTooBig',
     });
+  });
+
+  it('ignores conversion rules that come with the document', async () => {
+    const file = join(folder, 'rules.docx');
+    writeFileSync(
+      file,
+      makeWordFile('<w:p><w:r><w:t>Dear Asha</w:t></w:r></w:p>', {
+        'mammoth/style-map': 'p => h1.evil',
+      }),
+    );
+    expect((await importDocumentFile(file, { repos, codec })).html).toBe('<p>Dear Asha</p>');
   });
 
   it('explains that old .doc files need saving as .docx', async () => {

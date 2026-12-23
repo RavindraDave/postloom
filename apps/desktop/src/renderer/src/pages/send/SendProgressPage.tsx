@@ -51,6 +51,7 @@ function reasonKey(errorCode: string | null): string {
     'policy',
     'mailboxFull',
     'noSuchPerson',
+    'partly',
     'sandbox',
     'temporary',
     'invalid',

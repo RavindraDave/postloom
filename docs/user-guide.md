@@ -256,6 +256,9 @@ Excel shows them.
   start from the list's own folder, like `invoices/INV-1001.pdf`.
   On Windows, a path to another computer (`\\server\share\…`) works only if
   your list is on that same share. Otherwise, copy the files next to your list.
+  Files in other folders are pointed out when Postloom checks your list, and you
+  can choose to trust those folders. **Settings → Your data** lists the ones you
+  trust, and lets you take that back.
 
 ## 6. Send emails
 
@@ -493,7 +496,10 @@ In **Settings** you can:
 one at any time with **Back up now**.
 
 - **Restore** puts everything back as it was on that day. Postloom restarts to
-  do it, and keeps today's data aside, just in case.
+  do it, and keeps today's data aside, just in case. Emails already sent stay
+  sent: anyone who may have had one since the backup is marked "may or may not
+  have been sent", and Postloom asks before sending again. People added to "Do
+  not email" since then stay on it.
 - Passwords are never kept in backups. After restoring, or on a new
   computer, type them again in Senders & accounts.
 - You can choose how long finished sends stay in History, or clear it. They

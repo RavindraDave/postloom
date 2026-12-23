@@ -192,7 +192,10 @@ export function CheckStep({
                     onMatchColumns={onMatchColumns}
                     onSendDuplicatesOnce={onSendDuplicatesOnce}
                     onTrustFolders={() => {
-                      trust.mutate(choices.token);
+                      trust.mutate({
+                        token: choices.token,
+                        folders: result.attachments.outsideFolders,
+                      });
                     }}
                   />
                 ))}

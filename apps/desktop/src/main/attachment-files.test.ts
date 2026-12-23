@@ -12,6 +12,7 @@ function fakeDisk(files: Record<string, number>, links: Record<string, string> =
       return target;
     },
     size: (path) => files[path] ?? null,
+    shortcut: (path) => links[path] ?? null,
   };
 }
 
@@ -37,6 +38,18 @@ describe('finding attachment files', () => {
       outsideFolder: null,
     });
     expect(resolve('/lists/terms.pdf')).toMatchObject({ size: 300, problem: null });
+  });
+
+  it('no longer approves a folder replaced by a shortcut', () => {
+    const swapped = fakeDisk({ '/private/tax.pdf': 10 }, { '/approved': '/private' });
+    for (const [list, trusted] of [
+      ['/approved', []],
+      ['/lists', ['/approved']],
+    ] as const) {
+      expect(
+        createAttachmentResolver(list, [...trusted], swapped)('/private/tax.pdf'),
+      ).toMatchObject({ outsideFolder: '/private' });
+    }
   });
 
   it('reports missing files', () => {
@@ -74,6 +87,10 @@ describe('paths to other computers (Windows)', () => {
         return path;
       },
       size: (path) => (files.includes(path) ? 10 : null),
+      shortcut: (path) => {
+        if (path.startsWith('\\\\')) touched.push(path);
+        return null;
+      },
     };
     return { fs, touched };
   };
@@ -145,5 +162,37 @@ describe('paths to other computers (Windows)', () => {
     const resolve = createAttachmentResolver('C:\\Lists', [], fs, 'win32');
     expect(resolve('invoices/1.pdf')).toMatchObject({ problem: null, outsideFolder: null });
     expect(resolve('D:\\x.pdf')).toMatchObject({ problem: null, outsideFolder: 'D:\\' });
+  });
+
+  it('never follows a shortcut to another computer', () => {
+    const followed: string[] = [];
+    const links: Record<string, string> = {
+      'C:\\Lists\\docs': '\\\\evil\\share',
+      'C:\\Lists\\one': 'C:\\Other\\two',
+      'C:\\Other\\two': '..\\Lists\\docs',
+      'C:\\Lists\\round': 'C:\\Lists\\round',
+      'C:\\Lists\\local': 'D:\\Papers',
+      'C:\\Trusted': '\\\\evil\\share',
+    };
+    const fs: FileSystem = {
+      realpath: (path) => {
+        followed.push(path);
+        return path.replace('C:\\Lists\\local', 'D:\\Papers');
+      },
+      size: () => 10,
+      shortcut: (path) => links[path] ?? null,
+    };
+    const resolve = createAttachmentResolver('C:\\Lists', ['C:\\Trusted'], fs, 'win32');
+    for (const typed of [
+      'docs\\a.pdf',
+      'one/a.pdf',
+      'round\\a.pdf',
+      'C:\\Trusted\\a.pdf',
+      '\\\\evil\\share\\a.pdf',
+    ]) {
+      expect(resolve(typed).problem, typed).toBe('network');
+    }
+    expect(followed).toEqual([]);
+    expect(resolve('local\\a.pdf')).toMatchObject({ problem: null, outsideFolder: 'D:\\Papers' });
   });
 });

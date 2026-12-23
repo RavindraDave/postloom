@@ -12,7 +12,8 @@ import {
 export interface EngineStore {
   nextPending(): Promise<SendRecipient | null>;
   claim(recipientId: string): Promise<boolean>;
-  markSent(recipientId: string, messageId: string): Promise<unknown>;
+  /** `note`: a short code when it didn't reach every address (see `partlyRefused`). */
+  markSent(recipientId: string, messageId: string, note?: string): Promise<unknown>;
   markFailed(recipientId: string, errorCode: string): Promise<unknown>;
   markUncertain(recipientId: string, errorCode: string): Promise<unknown>;
   release(recipientId: string): Promise<unknown>;
@@ -105,6 +106,23 @@ const PAUSE_FOR: Partial<Record<EmailRefusal, PauseReason>> = {
  * address would stop the send for good.
  */
 const ABOUT_THE_PERSON_TOO = new Set<EmailRefusal>(['sandbox']);
+
+/**
+ * One email can go to several addresses, and a server may take it for some and
+ * refuse others. Which ones, as their places among To, Cc and Bcc (from 1),
+ * so the code itself never holds an address: `partly:2,3`.
+ */
+function partlyRefused(
+  person: { to: string[]; cc: string[]; bcc: string[] },
+  rejected: string[],
+): string | undefined {
+  if (rejected.length === 0) return undefined;
+  const refused = new Set(rejected.map((address) => address.toLowerCase()));
+  const places = [...person.to, ...person.cc, ...person.bcc].flatMap((address, index) =>
+    refused.has(address.toLowerCase()) ? [String(index + 1)] : [],
+  );
+  return `partly:${places.join(',')}`;
+}
 
 /**
  * Sends to everyone still pending, one at a time (PLAN.md §9). The rules
@@ -241,7 +259,7 @@ export async function runSend(options: EngineOptions): Promise<Outcome> {
       // Saving the outcome is outside the try: if the database can't record a
       // sent email, the engine stops, and on restart that person is `uncertain`.
       if (result) {
-        await store.markSent(person.id, result.messageId);
+        await store.markSent(person.id, result.messageId, partlyRefused(person, result.rejected));
         await store.recordSent();
         sendTimeMs = Math.max(1, now() - started);
         doubtfulInARow = 0;

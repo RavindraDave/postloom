@@ -1,8 +1,8 @@
 import { isSensitivePath, MAX_ATTACHMENT_BYTES } from '@postloom/core';
 import type { FileAttachment } from '@postloom/email';
 import { constants } from 'node:fs';
-import { open, realpath, stat } from 'node:fs/promises';
-import { basename } from 'node:path';
+import { lstat, open, realpath, stat } from 'node:fs/promises';
+import { basename, join, parse, sep } from 'node:path';
 
 /** Why one person's email couldn't be made; recorded as their reason. */
 export class BuildError extends Error {
@@ -24,13 +24,21 @@ const READ_NO_SHORTCUT = constants.O_RDONLY | ((constants.O_NOFOLLOW as number |
  * shortcut, say), the person never saw or approved that file.
  */
 async function checkPlace(path: string): Promise<void> {
+  if (isSensitivePath(path)) throw new BuildError('attachmentBlocked');
   let real: string;
   try {
+    // On Windows a shortcut can lead to another computer, and only following it
+    // hands over the person's sign-in. A real path has none, so none is followed.
+    let step = parse(path).root;
+    for (const part of path.slice(step.length).split(sep).filter(Boolean)) {
+      step = join(step, part);
+      if ((await lstat(step)).isSymbolicLink()) throw new BuildError('attachmentMoved');
+    }
     real = await realpath(path);
-  } catch {
-    throw new BuildError('attachmentMissing');
+  } catch (error) {
+    throw error instanceof BuildError ? error : new BuildError('attachmentMissing');
   }
-  if (isSensitivePath(path) || isSensitivePath(real)) throw new BuildError('attachmentBlocked');
+  if (isSensitivePath(real)) throw new BuildError('attachmentBlocked');
   if (real !== path) throw new BuildError('attachmentMoved');
 }
 
@@ -66,10 +74,15 @@ export async function readAttachments(paths: string[]): Promise<FileAttachment[]
       throw new BuildError('attachmentMissing');
     });
     try {
-      const info = await file.stat();
+      const info = await file.stat({ bigint: true });
       if (!info.isFile()) throw new BuildError('attachmentMissing');
       await checkPlace(path);
-      if (info.size > left) throw new BuildError('attachmentTooBig');
+      // The open file is the one at that place, not one that was there for a moment.
+      const there = await stat(path, { bigint: true }).catch(() => null);
+      if (there?.dev !== info.dev || there.ino !== info.ino) {
+        throw new BuildError('attachmentMoved');
+      }
+      if (info.size > BigInt(left)) throw new BuildError('attachmentTooBig');
       const content = new Uint8Array(await file.readFile());
       left -= content.byteLength;
       if (left < 0) throw new BuildError('attachmentTooBig');

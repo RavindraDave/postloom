@@ -1,10 +1,10 @@
-import { zipSync, strToU8 } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { MAX_COLUMNS, readSpreadsheet } from './parse';
 import { repack, unpackSafely, UnsafeZipError } from './safe-zip';
 import { sheetExtent } from './sheet-extent';
 
-const limits = { maxTotalBytes: 1_000_000, maxXmlBytes: 100_000 };
+const limits = { maxTotalBytes: 1_000_000, maxPartBytes: 100_000 };
 const reasonOf = (work: () => unknown) => {
   try {
     work();
@@ -28,7 +28,14 @@ describe('unpacking safely', () => {
   it('stops at the limits, whatever size the file claims', () => {
     const big = zipSync({ 'a.xml': new Uint8Array(200_000) });
     expect(reasonOf(() => unpackSafely(big, limits))).toBe('tooBig');
-    const total = zipSync({ 'a.bin': new Uint8Array(600_000), 'b.bin': new Uint8Array(600_000) });
+    expect(
+      reasonOf(() => unpackSafely(zipSync({ 'a.png': new Uint8Array(200_000) }), limits)),
+    ).toBe('tooBig');
+    const total = zipSync(
+      Object.fromEntries(
+        Array.from({ length: 11 }, (_, n) => [`${String(n)}.bin`, new Uint8Array(95_000)]),
+      ),
+    );
     expect(reasonOf(() => unpackSafely(total, limits))).toBe('tooBig');
 
     const lying = big.slice();
@@ -80,6 +87,34 @@ describe('harmful spreadsheets', () => {
     });
   const read = (sheet: string) => readSpreadsheet(book(sheet), 'list.xlsx');
   const cell = (at: string) => `<c r="${at}" t="inlineStr"><is><t>x</t></is></c>`;
+
+  it('cannot be fooled by comments, or by what a part is called', async () => {
+    const far = `<row r="1048576">${cell('A1048576')}</row>`;
+    await expect(read(`<!-- " -->${far}<!-- " -->`)).rejects.toMatchObject({
+      messageKey: 'errors.spreadsheetTooManyRows',
+    });
+    await expect(read(`<![CDATA[ " ]]><?a " ?>${far}`)).rejects.toMatchObject({
+      messageKey: 'errors.spreadsheetTooManyRows',
+    });
+    await expect(read(`<!ELEMENT " >${far}<!ELEMENT " >`)).rejects.toMatchObject({
+      messageKey: 'errors.spreadsheetUnreadable',
+    });
+    // What only a comment holds isn't there.
+    expect(await read(`<!-- ${far} --><row r="1">${cell('A1')}</row>`)).toEqual([
+      { name: 'People', rows: [['x']] },
+    ]);
+
+    const files = unzipSync(book(far));
+    const renamed = Object.fromEntries(
+      Object.entries(files).map(([name, content]) => [
+        name.replace('sheet1.xml', 'sheet1.bin'),
+        strToU8(strFromU8(content).replace('sheet1.xml', 'sheet1.bin')),
+      ]),
+    );
+    await expect(readSpreadsheet(zipSync(renamed), 'list.xlsx')).rejects.toMatchObject({
+      messageKey: 'errors.spreadsheetTooManyRows',
+    });
+  });
 
   it('still reads an ordinary one', async () => {
     expect(await read(`<row r="1">${cell('A1')}${cell('C1')}</row>`)).toEqual([

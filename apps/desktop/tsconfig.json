@@ -11,6 +11,7 @@
     "playwright.perf.config.ts",
     "src/main",
     "src/preload",
-    "src/sender"
+    "src/sender",
+    "src/reader"
   ]
 }

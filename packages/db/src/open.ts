@@ -3,7 +3,7 @@ import { Kysely } from 'kysely';
 import { Migrator, type MigrationResultSet } from 'kysely/migration';
 import { mkdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { createBackup, deleteHistoryFromCopies, ensureDailyBackup } from './backups';
+import { createBackup, deleteHistoryFromCopies, ensureDailyBackup, onlyForOwner } from './backups';
 import { MIGRATIONS, migrationProvider } from './migrations';
 import { nodeSqliteDialect } from './node-sqlite-dialect';
 import type { Database } from './schema';
@@ -32,7 +32,7 @@ export interface OpenedDatabase {
    * older databases too, and clears what SQLite still holds of them in its
    * write-ahead file. Returns the names of copies it couldn't change.
    */
-  finishClearingHistory: (before: string | null) => string[];
+  finishClearingHistory: (before: string | null, cleared: string[]) => string[];
   close: () => Promise<void>;
 }
 
@@ -53,7 +53,11 @@ export async function openDatabase(options: OpenDatabaseOptions): Promise<Opened
     raw.exec('PRAGMA busy_timeout = 5000;');
     // Deleted people are overwritten with zeros, not just marked as free space.
     raw.exec('PRAGMA secure_delete = ON;');
-    if (options.file !== ':memory:') raw.exec('PRAGMA journal_mode = WAL;');
+    if (options.file !== ':memory:') {
+      // Before WAL starts: its files get the same access as the database.
+      onlyForOwner(options.file);
+      raw.exec('PRAGMA journal_mode = WAL;');
+    }
     const check = raw.prepare('PRAGMA quick_check;').get() as { quick_check?: string } | undefined;
     health = check?.quick_check ?? 'unknown';
   } catch (error) {
@@ -79,7 +83,7 @@ export async function openDatabase(options: OpenDatabaseOptions): Promise<Opened
   let backupPath: string | null = null;
   if (pending.length > 0 && isExisting && options.file !== ':memory:') {
     if (!options.backupDir) throw new Error('backupDir is required to migrate a database file');
-    mkdirSync(options.backupDir, { recursive: true });
+    privateFolder(options.backupDir);
     backupPath = createBackup(
       raw,
       options.backupDir,
@@ -109,23 +113,28 @@ export async function openDatabase(options: OpenDatabaseOptions): Promise<Opened
     backupPath,
     backupNow: (kind) => {
       if (!options.backupDir) throw new Error('backupDir is required for backups');
-      mkdirSync(options.backupDir, { recursive: true });
+      privateFolder(options.backupDir);
       return createBackup(raw, options.backupDir, kind, now());
     },
     ensureDailyBackup: () => {
       if (!options.backupDir) return null;
-      mkdirSync(options.backupDir, { recursive: true });
+      privateFolder(options.backupDir);
       return ensureDailyBackup(raw, options.backupDir, now());
     },
-    finishClearingHistory: (before) => {
+    finishClearingHistory: (before, cleared) => {
       if (options.file === ':memory:') return [];
       raw.exec('PRAGMA wal_checkpoint(TRUNCATE);');
       return options.backupDir
-        ? deleteHistoryFromCopies(options.file, options.backupDir, before)
+        ? deleteHistoryFromCopies(options.file, options.backupDir, before, cleared)
         : [];
     },
     close: () => db.destroy(),
   };
+}
+
+function privateFolder(path: string): void {
+  mkdirSync(path, { recursive: true, mode: 0o700 });
+  onlyForOwner(path, 0o700);
 }
 
 function hasUserTables(raw: DatabaseSync): boolean {

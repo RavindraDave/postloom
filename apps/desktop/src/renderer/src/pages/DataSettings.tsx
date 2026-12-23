@@ -20,8 +20,10 @@ import {
   useBackupNow,
   useBackups,
   useClearHistory,
+  useForgetFolder,
   useOpenDataFolder,
   useRestoreBackup,
+  useTrustedFolders,
 } from '../api/queries';
 import { formatSize } from './send/CheckStep';
 
@@ -46,6 +48,8 @@ export function DataSettings({
   const openFolder = useOpenDataFolder();
   const restore = useRestoreBackup();
   const clear = useClearHistory();
+  const trusted = useTrustedFolders();
+  const forget = useForgetFolder();
   const [restoring, setRestoring] = useState<BackupEntry | null>(null);
   const [clearing, { open: openClear, close: closeClear }] = useDisclosure(false);
   const when = (iso: string) =>
@@ -132,6 +136,38 @@ export function DataSettings({
           </Table>
         )}
 
+        {trusted.data && trusted.data.folders.length > 0 && (
+          <>
+            <Title order={3} size="h4" mt="sm">
+              {t('settings.data.foldersTitle')}
+            </Title>
+            <Text size="sm" c="var(--pl-ink-soft)">
+              {t('settings.data.foldersHint')}
+            </Text>
+            <Table withTableBorder striped aria-label={t('settings.data.foldersTitle')}>
+              <Table.Tbody>
+                {trusted.data.folders.map((folder) => (
+                  <Table.Tr key={folder}>
+                    <Table.Td style={{ overflowWrap: 'anywhere' }}>{folder}</Table.Td>
+                    <Table.Td ta="right">
+                      <Button
+                        size="xs"
+                        variant="subtle"
+                        aria-label={`${t('settings.data.forgetFolder')} ${folder}`}
+                        onClick={() => {
+                          forget.mutate(folder);
+                        }}
+                      >
+                        {t('settings.data.forgetFolder')}
+                      </Button>
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </>
+        )}
+
         <Title order={3} size="h4" mt="sm">
           {t('settings.data.historyTitle')}
         </Title>
@@ -153,6 +189,8 @@ export function DataSettings({
           {clear.data && (
             <Text size="sm" c="var(--pl-ink-soft)" role="status">
               {t('settings.data.cleared', { count: clear.data.deleted })}
+              {clear.data.copiesLeft > 0 &&
+                ` ${t('settings.data.copiesLeft', { count: clear.data.copiesLeft })}`}
             </Text>
           )}
         </Group>

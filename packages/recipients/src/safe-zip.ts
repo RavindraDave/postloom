@@ -6,8 +6,11 @@ import { inflateRawSync } from 'node:zlib';
 export interface ZipLimits {
   /** The most everything inside may add up to, unpacked. */
   maxTotalBytes: number;
-  /** The most one XML part may be, unpacked (reading XML takes many times its size). */
-  maxXmlBytes: number;
+  /**
+   * The most any one part may be, unpacked (reading XML takes many times its
+   * size). Whatever its name: the file itself says which part is the text.
+   */
+  maxPartBytes: number;
   maxEntries?: number;
 }
 
@@ -61,7 +64,7 @@ export function unpackSafely(bytes: Uint8Array, limits: ZipLimits): Record<strin
       const start = local + 30 + buffer.readUInt16LE(local + 26) + buffer.readUInt16LE(local + 28);
       if (start + packedSize > buffer.length) throw new UnsafeZipError('unreadable');
       const packed = buffer.subarray(start, start + packedSize);
-      const most = /\.(xml|rels)$/i.test(name) ? Math.min(left, limits.maxXmlBytes) : left;
+      const most = Math.min(left, limits.maxPartBytes);
       const content = method === STORED ? packed : inflate(packed, most);
       if (content.byteLength > most) throw new UnsafeZipError('tooBig');
       left -= content.byteLength;

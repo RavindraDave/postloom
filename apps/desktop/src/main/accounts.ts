@@ -19,11 +19,10 @@ import { compileMjml, sendEmail, verifySmtpAccount, type SmtpAccountConfig } fro
 import { saveSenderBrand, senderBrand } from './brand';
 import {
   accountDailyLimit,
-  checkTestAllowed,
   confirmLimit,
-  countTest,
   forgetLimitConfirmation,
   limitConfirmed,
+  sendTest,
 } from './limits';
 import { appSendingDefaults } from './preferences';
 import type { IpcHandlers } from './ipc-router';
@@ -133,6 +132,12 @@ export async function loadSmtpConfig(
   const cipher = await repos.accounts.getSecret(account.id);
   if (!cipher) {
     throw new AppError({ code: 'EMAIL_AUTH_FAILED', messageKey: 'errors.passwordMissing' });
+  }
+  // The account may have been changed or signed in to since it was read: what is
+  // saved now must never go to where it used to connect.
+  const current = await repos.accounts.get(account.id);
+  if (current.auth !== 'password' || current.host !== account.host) {
+    throw new AppError({ code: 'EMAIL_AUTH_FAILED', messageKey: 'errors.accountChangedMeanwhile' });
   }
   const password = vault.decrypt(cipher);
   return {
@@ -467,16 +472,16 @@ export function createAccountHandlers({
       const account = await repos.accounts.get(id);
       // The account's own address: its sign-in name may be a word like "apikey".
       const recipient = to ?? account.address;
-      await checkTestAllowed(repos, account);
       const { html, text } = await compileMjml(writeDocumentToMjml(TEST_EMAIL));
-      await smtp.send(await savedConfig(account), {
-        from: { name: 'Postloom', address: account.address },
-        to: [recipient],
-        subject: 'Postloom test email',
-        html,
-        text,
-      });
-      await countTest(repos, account);
+      await sendTest(repos, account, async () =>
+        smtp.send(await savedConfig(account), {
+          from: { name: 'Postloom', address: account.address },
+          to: [recipient],
+          subject: 'Postloom test email',
+          html,
+          text,
+        }),
+      );
       await repos.accounts.recordTest(id, true);
       return { sentTo: recipient };
     },

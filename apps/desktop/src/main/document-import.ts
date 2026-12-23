@@ -1,11 +1,12 @@
 import { AppError } from '@postloom/core';
 import type { Repositories } from '@postloom/db';
 import { MAX_IMAGE_WIDTH } from '@postloom/editor';
-import { repack, unpackSafely, UnsafeZipError } from '@postloom/recipients';
-import mammoth from 'mammoth';
-import { lstat, open, realpath } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { lstat, open, realpath, stat } from 'node:fs/promises';
 import * as nodePath from 'node:path';
 import { basename, dirname, extname, join, relative, sep } from 'node:path';
+import { MAX_PICTURES_TRIED, type WordContent } from '../reader/word';
+import { inProcessReader, type FileReader } from './file-reader';
 import { prepareImage, type ImageCodec } from './images';
 import { isNetworkPath } from './network-paths';
 
@@ -15,10 +16,6 @@ export const MAX_HTML_FILE_BYTES = 2 * 1024 * 1024;
 export const MAX_WORD_FILE_BYTES = 25 * 1024 * 1024;
 /** At most this many pictures come along from one file. */
 export const MAX_IMPORTED_PICTURES = 30;
-/** At most this many are tried, so thousands of broken ones can't keep the app busy. */
-export const MAX_PICTURES_TRIED = 200;
-/** What a Word file may unpack to: its pictures are already packed, its text is small. */
-const WORD_LIMITS = { maxTotalBytes: 200 * 1024 * 1024, maxXmlBytes: 25 * 1024 * 1024 };
 
 export interface ImportedFile {
   name: string;
@@ -32,6 +29,8 @@ export interface ImportedFile {
 interface ImportDeps {
   repos: Repositories;
   codec: ImageCodec;
+  /** Reads Word files; the app does it in a process of its own. */
+  reader?: FileReader;
 }
 
 /**
@@ -49,7 +48,11 @@ export async function importDocumentFile(path: string, deps: ImportDeps): Promis
   if (extension === '.docx') {
     const bytes = await readCapped(path, MAX_WORD_FILE_BYTES);
     if (!bytes) throw new AppError({ code: 'VALIDATION_FAILED', messageKey: 'errors.wordTooBig' });
-    return { name, kind: 'docx', ...(await wordToHtml(bytes, deps)) };
+    return {
+      name,
+      kind: 'docx',
+      ...(await keepWordPictures(await (deps.reader ?? inProcessReader).word(bytes), deps)),
+    };
   }
   const bytes = await readCapped(path, MAX_HTML_FILE_BYTES);
   if (!bytes) throw new AppError({ code: 'VALIDATION_FAILED', messageKey: 'errors.htmlTooBig' });
@@ -86,47 +89,34 @@ async function storePicture(
   }
 }
 
-async function wordToHtml(
-  buffer: Buffer,
+/** The HTML from a Word file with its pictures stored, or left out when they can't be used. */
+async function keepWordPictures(
+  { html, pictures }: WordContent,
   deps: ImportDeps,
 ): Promise<{ html: string; assetIds: string[] }> {
-  const assetIds: string[] = [];
-  let tried = 0;
-  const result = await mammoth.convertToHtml(
-    { buffer: unpackedSafely(buffer) },
-    {
-      convertImage: mammoth.images.imgElement(async (image) => {
-        tried += 1;
-        if (assetIds.length >= MAX_IMPORTED_PICTURES || tried > MAX_PICTURES_TRIED)
-          return { src: '' };
-        const stored = await storePicture(await image.readAsBuffer(), 'Word picture', deps);
-        if (!stored) return { src: '' };
-        assetIds.push(stored.id);
-        return {
-          src: '',
-          'data-asset': stored.id,
-          width: String(stored.width),
-          // mammoth adds the picture's alt text from Word itself.
-        };
-      }),
-    },
-  );
-  return { html: result.value, assetIds: [...new Set(assetIds)] };
-}
-
-/** The Word file again, once it's known not to unpack to more than the app can hold. */
-function unpackedSafely(buffer: Buffer): Buffer {
-  try {
-    return Buffer.from(repack(unpackSafely(buffer, WORD_LIMITS)));
-  } catch (error) {
-    if (!(error instanceof UnsafeZipError) || error.reason !== 'tooBig') throw error;
-    throw new AppError(
-      { code: 'VALIDATION_FAILED', messageKey: 'errors.wordTooBig' },
-      { cause: error },
-    );
+  const stored: ({ id: string; width: number } | null)[] = [];
+  let kept = 0;
+  for (const picture of pictures) {
+    if (kept >= MAX_IMPORTED_PICTURES) break;
+    const result = await storePicture(picture, 'Word picture', deps);
+    if (result) kept += 1;
+    stored.push(result);
   }
+  return {
+    // The alt text stays as Word had it.
+    html: html.replace(IMG_TAG, (tag) =>
+      tag.replace(WORD_PICTURE, (_, number: string) => {
+        const picture = stored[Number(number)];
+        return picture
+          ? `src="" data-asset="${picture.id}" width="${String(picture.width)}"`
+          : 'src=""';
+      }),
+    ),
+    assetIds: [...new Set(stored.flatMap((picture) => (picture ? [picture.id] : [])))],
+  };
 }
 
+const WORD_PICTURE = /src="postloom-picture:(\d+)"/;
 // Stops at the next "<" as well, so a file full of unfinished tags is still read in one pass.
 const IMG_TAG = /<img\b[^<>]*>/gi;
 const SRC = /\bsrc\s*=\s*(["'])(.*?)\1/i;
@@ -212,9 +202,28 @@ async function pictureBytes(src: string, root: string): Promise<Uint8Array | nul
       step = join(step, part);
       if ((await lstat(step)).isSymbolicLink()) return null;
     }
-    return await readCapped(wanted, 20 * 1024 * 1024);
+    return await readInside(root, wanted, 20 * 1024 * 1024);
   } catch {
     return null;
+  }
+}
+
+/** Reads a file, or gives null when what was opened isn't inside `root` after all. */
+async function readInside(root: string, path: string, max: number): Promise<Buffer | null> {
+  const noShortcut = (constants.O_NOFOLLOW as number | undefined) ?? 0;
+  const file = await open(path, constants.O_RDONLY | noShortcut);
+  try {
+    // Looked up again now that it's open: a folder may have been swapped in between.
+    const real = await realpath(path);
+    if (relative(root, real).startsWith('..') || nodePath.isAbsolute(relative(root, real)))
+      return null;
+    const opened = await file.stat({ bigint: true });
+    const there = await stat(real, { bigint: true });
+    if (opened.dev !== there.dev || opened.ino !== there.ino || opened.size > BigInt(max))
+      return null;
+    return await file.readFile();
+  } finally {
+    await file.close();
   }
 }
 

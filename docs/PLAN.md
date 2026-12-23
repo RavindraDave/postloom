@@ -237,6 +237,7 @@ Every major choice gets a short **Architecture Decision Record** in `docs/adr/` 
 - **Preload:** exposes a small, typed API through `contextBridge`. No business logic.
 - **Main:** owns the database, secrets, files, template compilation and orchestration. Every IPC request is validated with zod and authorized. Is the requested file one the user picked in a dialog? Does the entity exist?
 - **Utility process (sending engine):** long-running sends run in `utilityProcess` so the UI never freezes and a crash can't corrupt UI state. It communicates with main over a typed message port.
+- **Utility process (reading files):** each Word file and spreadsheet is read in a process of its own, ended after a minute, so a harmful file can't hold up the app.
 
 ### 6.3 Repository layout (pnpm workspace, repository root)
 
@@ -246,6 +247,7 @@ apps/desktop/
   src/preload/       # contextBridge API
   src/renderer/      # React app: routes/, features/<feature>/, components/, theme/
   src/sending/       # utility-process entry for the sending engine
+  src/reader/        # utility-process entry for reading Word files and spreadsheets
   resources/         # icons, bundled help, sample spreadsheet
   e2e/               # Playwright tests
 packages/

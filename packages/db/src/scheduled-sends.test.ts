@@ -481,8 +481,8 @@ describe('scheduled sends', () => {
     await repos.sends.cancel(cancelled.id);
 
     // "Clear History" and a retention date far in the future.
-    expect(await repos.sends.deleteFinished('2999-01-01T00:00:00.000Z')).toBe(2);
-    expect(await repos.sends.deleteFinished(null)).toBe(0);
+    expect(await repos.sends.deleteFinished('2999-01-01T00:00:00.000Z')).toHaveLength(2);
+    expect(await repos.sends.deleteFinished(null)).toEqual([]);
     const left = (await repos.sends.list()).map((send) => send.id).sort();
     expect(left).toEqual([scheduled.id, missed.id, carrying.id, held.id].sort());
     expect(await repos.sends.counts(scheduled.id)).toMatchObject({ pending: 3 });

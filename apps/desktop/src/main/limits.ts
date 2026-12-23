@@ -74,18 +74,34 @@ export async function accountDailyLimit(
   });
 }
 
+/** The last test email of each account; the next one waits for it. */
+const lastTest = new Map<string, Promise<unknown>>();
+
 /**
- * Test emails go out from the same account as everything else, so the
- * provider counts them too: none once the account's daily limit is reached.
+ * Sends a test email. They go out from the same account as everything else,
+ * so the provider counts them too: none once the account's daily limit is
+ * reached. One at a time, so several asked for at once can't all slip under it.
  */
-export async function checkTestAllowed(repos: Repositories, account: EmailAccount): Promise<void> {
+export function sendTest(
+  repos: Repositories,
+  account: EmailAccount,
+  send: () => Promise<unknown>,
+): Promise<void> {
+  const test = (lastTest.get(account.id) ?? Promise.resolve()).then(async () => {
+    await checkTestAllowed(repos, account);
+    await send();
+    await repos.usage.add(account.id, utcDay());
+  });
+  lastTest.set(
+    account.id,
+    test.catch(() => undefined),
+  );
+  return test;
+}
+
+async function checkTestAllowed(repos: Repositories, account: EmailAccount): Promise<void> {
   const { value } = await accountDailyLimit(repos, account);
   if ((await repos.usage.sentOn(account.id, utcDay())) >= value) {
     throw new AppError({ code: 'VALIDATION_FAILED', messageKey: 'errors.testOverDailyLimit' });
   }
-}
-
-/** Counts a test email that went out towards the account's day. */
-export async function countTest(repos: Repositories, account: EmailAccount): Promise<void> {
-  await repos.usage.add(account.id, utcDay());
 }

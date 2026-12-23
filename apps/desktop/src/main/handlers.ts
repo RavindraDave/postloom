@@ -16,6 +16,7 @@ import { applyHistoryRetention, createDataHandlers, type DataStore } from './dat
 import { buildDiagnostics } from './diagnostics';
 import { assertNotOnDoNotEmailList, createDoNotEmailHandlers } from './do-not-email';
 import { importDocumentFile } from './document-import';
+import { inProcessReader, type FileReader } from './file-reader';
 import { readDocument } from './documents';
 import { loadPreferences as loadSavedPreferences, PREFERENCES_KEY } from './preferences';
 import { createListService, type RecipientDeps } from './recipients';
@@ -46,6 +47,8 @@ export interface HandlerDeps extends Omit<AccountDeps, 'repos'>, Partial<Omit<As
   pickDocumentPath?: () => Promise<string | null>;
   /** Shows the computer's file picker for a spreadsheet; null if cancelled. */
   pickSpreadsheetFile?: RecipientDeps['pickSpreadsheetFile'];
+  /** Reads Word files and spreadsheets; defaults to this process (tests). */
+  reader?: FileReader;
   todayUtc?: RecipientDeps['todayUtc'];
   /** Where sends run; defaults to this process (tests). The app uses the sending process. */
   createSendRunner?: (events: RunnerEvents, renewAccessToken?: RenewForAccount) => SendRunner;
@@ -103,6 +106,7 @@ export function createMainServices({
   pickImageFile,
   pickDocumentPath = () => Promise.resolve(null),
   pickSpreadsheetFile = () => Promise.resolve(null),
+  reader = inProcessReader,
   todayUtc,
   createSendRunner,
   openMailer: mailerFor = openMailer,
@@ -120,7 +124,12 @@ export function createMainServices({
   const renewAccessToken: RenewForAccount = async (accountId, renew) =>
     tokens.accessToken(await repos.accounts.get(accountId), renew);
   const clockNow = clock?.now;
-  const lists = createListService({ repos, pickSpreadsheetFile, ...(todayUtc && { todayUtc }) });
+  const lists = createListService({
+    repos,
+    pickSpreadsheetFile,
+    reader,
+    ...(todayUtc && { todayUtc }),
+  });
   const sends = createSendService({
     repos,
     vault: accountDeps.vault,
@@ -230,7 +239,9 @@ export function createMainServices({
 
     'templates:pickHtml': async () => {
       const path = await pickDocumentPath();
-      return path ? importDocumentFile(path, { repos, codec: codec ?? noPicker.codec }) : null;
+      return path
+        ? importDocumentFile(path, { repos, reader, codec: codec ?? noPicker.codec })
+        : null;
     },
 
     'templates:list': async () => (await repos.templates.list()).map(toSummary),
