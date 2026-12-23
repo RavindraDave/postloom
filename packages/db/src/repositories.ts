@@ -136,7 +136,8 @@ export function createRepositories(db: Kysely<Database>, options: RepositoryOpti
       if (!row) throw notFound('emailAccount', id);
       return toAccount(row);
     },
-    async create(input: NewEmailAccount): Promise<EmailAccount> {
+    /** `secret` is the keychain-encrypted password, saved in the same step. */
+    async create(input: NewEmailAccount, secret: Uint8Array | null = null): Promise<EmailAccount> {
       const id = newId();
       const at = now();
       await db
@@ -151,7 +152,7 @@ export function createRepositories(db: Kysely<Database>, options: RepositoryOpti
           security: input.security,
           username: input.username,
           address: input.address ?? null,
-          secret_ciphertext: null,
+          secret_ciphertext: secret,
           daily_limit: input.dailyLimit,
           delay_ms: input.delayMs,
           last_tested_at: null,
@@ -162,7 +163,11 @@ export function createRepositories(db: Kysely<Database>, options: RepositoryOpti
         .execute();
       return accounts.get(id);
     },
-    async update(id: Id, changes: EmailAccountChanges): Promise<EmailAccount> {
+    /**
+     * A new password (`secret`, encrypted) is saved in the same step as the
+     * server it is for, so an old one is never left paired with a new server.
+     */
+    async update(id: Id, changes: EmailAccountChanges, secret?: Uint8Array): Promise<EmailAccount> {
       const result = await db
         .updateTable('email_accounts')
         .set({
@@ -176,6 +181,7 @@ export function createRepositories(db: Kysely<Database>, options: RepositoryOpti
           ...(changes.address !== undefined && { address: changes.address }),
           ...(changes.dailyLimit !== undefined && { daily_limit: changes.dailyLimit }),
           ...(changes.delayMs !== undefined && { delay_ms: changes.delayMs }),
+          ...(secret !== undefined && { secret_ciphertext: secret }),
           updated_at: now(),
         })
         .where('id', '=', id)

@@ -661,7 +661,9 @@ describe('attachments', () => {
 
     // The preview shows each person's files.
     const cara = await handlers['recipients:row']({ ...input, rowNo: 4 });
-    expect(cara.attachments).toEqual([{ name: 'missing.pdf', size: 0, problem: 'missing' }]);
+    expect(cara.attachments).toEqual([
+      { name: 'missing.pdf', size: 0, problem: 'missing', outsideFolder: null },
+    ]);
 
     // Trusting the folder clears the flag; leaving Cara out clears the must-fix.
     await handlers['recipients:approveFolders']({ token: input.token });

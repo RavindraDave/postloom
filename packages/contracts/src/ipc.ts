@@ -347,6 +347,7 @@ export const recipientProblemSchema = z.object({
     'largeSend',
     'attachmentMissing',
     'attachmentBlocked',
+    'attachmentNetwork',
     'attachmentTooBig',
     'attachmentOutside',
   ]),
@@ -761,7 +762,9 @@ export const ipcContract = {
         z.object({
           name: z.string(),
           size: z.number().int(),
-          problem: z.enum(['missing', 'blocked']).nullable(),
+          problem: z.enum(['missing', 'blocked', 'network']).nullable(),
+          /** The folder it's in, when the person hasn't approved that one yet. */
+          outsideFolder: z.string().nullable(),
         }),
       ),
     }),

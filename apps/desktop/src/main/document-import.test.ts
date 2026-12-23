@@ -1,11 +1,11 @@
 import { createRepositories, openDatabase, type OpenedDatabase } from '@postloom/db';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix, win32 } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { makeDocx } from '../../e2e/docx';
 import { makePng } from '../../e2e/png';
-import { importDocumentFile } from './document-import';
+import { importDocumentFile, pictureFilePath } from './document-import';
 import type { CodecImage, ImageCodec } from './images';
 
 function fakeImage(width: number, height: number): CodecImage {
@@ -92,5 +92,34 @@ describe('importing an HTML email', () => {
     await expect(importDocumentFile(file, { repos, codec })).rejects.toMatchObject({
       messageKey: 'errors.htmlTooBig',
     });
+  });
+});
+
+describe('where a picture named in an HTML email may be', () => {
+  const root = 'C:\\Users\\asha\\Downloads';
+
+  it.each([
+    '\\\\evil\\s\\a.png',
+    '//evil/s/a.png',
+    '%5C%5Cevil%5Cs%5Ca.png',
+    '%2F%2Fevil/s/a.png',
+    '%2f%5cevil/s/a.png',
+    '%5C%3F%3F%5CUNC%5Cevil%5Cs%5Ca.png',
+    'images/%5C..%5C..%5C..%5C..%5C..%5C..%5Cx.png',
+    'file%3A//evil/s/a.png',
+    'D%3A%5Ca.png',
+    '%5Ca.png',
+    '%2e%2e%2fa.png',
+    '%zz.png',
+  ])('refuses %s without looking', (src) => {
+    expect(pictureFilePath(src, root, win32)).toBeNull();
+  });
+
+  it('allows pictures inside the folder, with spaces and accents', () => {
+    expect(pictureFilePath('images/my%20logo.png?v=2', root, win32)).toBe(
+      `${root}\\images\\my logo.png`,
+    );
+    expect(pictureFilePath('images/caf%C3%A9.jpg', '/mail', posix)).toBe('/mail/images/café.jpg');
+    expect(pictureFilePath('%2Fetc%2Fa.png', '/mail', posix)).toBeNull();
   });
 });

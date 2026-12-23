@@ -3,8 +3,10 @@ import type { Repositories } from '@postloom/db';
 import { MAX_IMAGE_WIDTH } from '@postloom/editor';
 import mammoth from 'mammoth';
 import { open, realpath } from 'node:fs/promises';
-import { basename, dirname, extname, isAbsolute, relative, resolve } from 'node:path';
+import * as nodePath from 'node:path';
+import { basename, dirname, extname, isAbsolute, relative } from 'node:path';
 import { prepareImage, type ImageCodec } from './images';
+import { isNetworkPath } from './network-paths';
 
 /** HTML emails are small; anything bigger is almost certainly not one. */
 export const MAX_HTML_FILE_BYTES = 2 * 1024 * 1024;
@@ -144,16 +146,41 @@ async function keepHtmlPictures(
   };
 }
 
+/**
+ * Where a picture named in an HTML email would be, or null when that isn't
+ * inside the email's own folder. Decided from the text alone, after decoding:
+ * on Windows, only looking for `\\server\picture.png` (which can be written
+ * `%5C%5Cserver…`) already hands that server the person's sign-in.
+ */
+export function pictureFilePath(
+  src: string,
+  root: string,
+  path: nodePath.PlatformPath = nodePath,
+): string | null {
+  let name: string;
+  try {
+    name = decodeURIComponent(src.split(/[?#]/)[0] ?? '');
+  } catch {
+    return null; // Not a real address.
+  }
+  // No web addresses, no absolute paths, no way out of the folder.
+  if (/^[a-z][a-z0-9+.-]*:/i.test(name) || isNetworkPath(name) || path.isAbsolute(name))
+    return null;
+  if (!PICTURE_FILE.test(name)) return null;
+  const wanted = path.resolve(root, name);
+  const inside = path.relative(root, wanted);
+  return inside.startsWith('..') || path.isAbsolute(inside) ? null : wanted;
+}
+
 async function pictureBytes(src: string, root: string): Promise<Uint8Array | null> {
   const embedded = DATA_URL.exec(src);
   if (embedded?.[1]) return Buffer.from(embedded[1].replace(/\s+/g, ''), 'base64');
 
-  // A file next to the email: no web addresses, no absolute paths, no way out of the folder.
-  if (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('//') || isAbsolute(src)) return null;
-  const path = decodeURIComponent(src.split(/[?#]/)[0] ?? '');
-  if (!PICTURE_FILE.test(path)) return null;
+  const wanted = pictureFilePath(src, root);
+  if (!wanted) return null;
   try {
-    const real = await realpath(resolve(root, path));
+    // Checked again where it really is: a shortcut could lead out of the folder.
+    const real = await realpath(wanted);
     const inside = relative(root, real);
     if (inside.startsWith('..') || isAbsolute(inside)) return null;
     return await readCapped(real, 20 * 1024 * 1024);

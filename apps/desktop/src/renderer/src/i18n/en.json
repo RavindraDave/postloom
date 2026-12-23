@@ -913,10 +913,12 @@
         "attachmentMissing_other": "{{count}} rows name files to attach that can't be found.",
         "attachmentBlocked": "{{count}} row tries to attach a private file (a key or password file). Postloom never sends those.",
         "attachmentBlocked_other": "{{count}} rows try to attach private files (keys or password files). Postloom never sends those.",
+        "attachmentNetwork": "{{count}} row names a file on another computer. Opening it could give away your Windows sign-in, so Postloom didn't. Copy the file next to your list instead.",
+        "attachmentNetwork_other": "{{count}} rows name files on another computer. Opening them could give away your Windows sign-in, so Postloom didn't. Copy the files next to your list instead.",
         "attachmentTooBig": "{{count}} row has more than {{limit}} MB of attachments, too much for one email.",
         "attachmentTooBig_other": "{{count}} rows have more than {{limit}} MB of attachments, too much for one email.",
-        "attachmentOutside": "Some files come from a folder you haven't used before: {{folder}}",
-        "attachmentOutside_other": "Some files come from folders you haven't used before, like {{folder}}"
+        "attachmentOutside": "Some files come from a folder you haven't used before. Check that you meant to send files from it:",
+        "attachmentOutside_other": "Some files come from {{count}} folders you haven't used before. Check that you meant to send files from all of them:"
       },
       "overLimitHelp": "You can still send: the send stops when it reaches the limit. On the last step you can choose to let Postloom carry on by itself the next day; otherwise it waits for you. You can also leave out the rows over the limit, or, if your account allows more, open Senders & accounts and choose Edit on the account to change its daily limit.",
       "previewTitle": "Preview each person's email",
@@ -937,7 +939,10 @@
       "attachmentsSummary_other": "With {{count}} attached files ({{size}}).",
       "attachmentsTitle": "Attached",
       "fileMissing": "Not found",
-      "fileBlocked": "Private file, won't be sent"
+      "fileBlocked": "Private file, won't be sent",
+      "fileNetwork": "On another computer, not opened",
+      "fileFrom": "From {{folder}}",
+      "outsideFolders": "Folders you haven't used before"
     },
     "confirm": {
       "title": "Ready to send",

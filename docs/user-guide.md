@@ -253,6 +253,8 @@ Excel shows them.
 - **Send?** (optional): rows that say no, false, 0 or x are left out.
 - **Attachment** (optional): files to attach, separated by `;`. Paths can
   start from the list's own folder, like `invoices/INV-1001.pdf`.
+  On Windows, a path to another computer (`\\server\share\…`) works only if
+  your list is on that same share. Otherwise, copy the files next to your list.
 
 ## 6. Send emails
 

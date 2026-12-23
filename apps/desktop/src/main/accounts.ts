@@ -263,13 +263,11 @@ export function createAccountHandlers({
         password,
         extraCa,
       });
-      const account = await repos.accounts.create({
-        ...input,
-        username,
-        dailyLimit: dailyLimit ?? null,
-        delayMs: delayMs ?? null,
-      });
-      await repos.accounts.setSecret(account.id, vault.encrypt(password));
+      const secret = vault.encrypt(password);
+      const account = await repos.accounts.create(
+        { ...input, username, dailyLimit: dailyLimit ?? null, delayMs: delayMs ?? null },
+        secret,
+      );
       await repos.accounts.recordTest(account.id, true);
       return accountInfo(account.id);
     },
@@ -333,8 +331,10 @@ export function createAccountHandlers({
           extraCa,
         });
       }
-      await repos.accounts.update(id, changes);
-      if (password !== undefined) await repos.accounts.setSecret(id, vault.encrypt(password));
+      // Encrypted first: if the keychain refuses, nothing changes, and the old
+      // password never ends up saved for the new server.
+      const newSecret = password === undefined ? undefined : vault.encrypt(password);
+      await repos.accounts.update(id, changes, newSecret);
       if (connectionChanged) await repos.accounts.recordTest(id, true);
       if (aboveProvider && confirmLimitAboveProvider && presetLimit !== null) {
         await confirmLimit(repos, id, changes.dailyLimit ?? 0, presetLimit);
@@ -398,22 +398,26 @@ export function createAccountHandlers({
         via: provider === 'google' ? 'gmail-api' : 'smtp',
         extraCa,
       });
+      // Encrypted first, and saved together with the connection it belongs to.
+      const secret = vault.encrypt(signedIn.refreshToken);
       const account = existing
-        ? await repos.accounts.update(existing.id, {
-            ...connection,
-            auth: provider,
-            address: signedIn.email,
-          })
-        : await repos.accounts.create({
-            ...connection,
-            auth: provider,
-            name: name?.trim() || signedIn.email,
-            username: signedIn.email,
-            address: signedIn.email,
-            dailyLimit: null,
-            delayMs: null,
-          });
-      await repos.accounts.setSecret(account.id, vault.encrypt(signedIn.refreshToken));
+        ? await repos.accounts.update(
+            existing.id,
+            { ...connection, auth: provider, address: signedIn.email },
+            secret,
+          )
+        : await repos.accounts.create(
+            {
+              ...connection,
+              auth: provider,
+              name: name?.trim() || signedIn.email,
+              username: signedIn.email,
+              address: signedIn.email,
+              dailyLimit: null,
+              delayMs: null,
+            },
+            secret,
+          );
       tokens.remember(account.id, access);
       await repos.accounts.recordTest(account.id, true);
       return accountInfo(account.id);

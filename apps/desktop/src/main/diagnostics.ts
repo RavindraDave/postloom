@@ -48,7 +48,12 @@ export async function buildDiagnostics(repos: Repositories, inputs: DiagnosticsI
           status: send.status,
           pauseReason: send.pauseReason,
           createdAt: send.createdAt,
-          settings: send.settings,
+          // Named one by one: a scheduled send's settings also hold the sender's address.
+          settings: {
+            delayMs: send.settings.delayMs,
+            dailyLimit: send.settings.dailyLimit,
+            carryOn: send.settings.carryOn,
+          },
           people: await repos.sends.counts(send.id),
           // Reason codes only (e.g. "rejected:550"), never who they were for.
           problems: countBy(

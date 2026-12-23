@@ -52,6 +52,24 @@ No high or critical findings. The review changed these things:
   process, within the 25 MB and 20,000-row limits, not streamed. The screen
   stays responsive, and this is measured in CI.
 
+## Second review, December 2026
+
+Everything added since the first review, and the riskiest older parts, were
+read again in three areas: accounts and sending, files and content, and the app
+itself with its releases. No high or critical findings. Five problems were
+found and fixed, each with a test:
+
+| Severity | Problem | Fix |
+|---|---|---|
+| Medium (Windows) | A spreadsheet could name a file to attach on someone else's server. Looking for it made Windows offer that server the user's sign-in, at the check step, before anything was sent | Refused from the text of the path (`main/network-paths.ts`, `main/attachment-files.ts`) |
+| Medium (Windows) | The same through a picture in an imported HTML email, when its address was written in an encoded form | Decoded first, then checked (`main/document-import.ts`) |
+| Low | The "folder you haven't used before" warning named one folder while its button trusted several | Every folder is listed, and shown beside the file in the preview |
+| Low | The diagnostics file held the sender's address after a scheduled send | Settings are exported by name (`main/diagnostics.ts`) |
+| Low | If the keychain refused a new password, the old one stayed saved for the new server | Encrypted first, then saved in one step (`main/accounts.ts`) |
+
+The Windows fixes were tested with Windows path rules, not against a real
+file server.
+
 ## Accepted risks
 
 | Risk | Why accepted | What lowers it |

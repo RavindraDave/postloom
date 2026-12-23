@@ -63,3 +63,64 @@ describe('finding attachment files', () => {
     ).toBeNull();
   });
 });
+
+describe('paths to other computers (Windows)', () => {
+  /** A Windows disk that records every path looked at. */
+  const windowsDisk = (...files: string[]) => {
+    const touched: string[] = [];
+    const fs: FileSystem = {
+      realpath: (path) => {
+        touched.push(path);
+        return path;
+      },
+      size: (path) => (files.includes(path) ? 10 : null),
+    };
+    return { fs, touched };
+  };
+
+  it.each([
+    '\\\\evil.example\\share\\invoice.pdf',
+    '//evil.example/share/invoice.pdf',
+    '/\\evil.example\\share\\invoice.pdf',
+    '\\\\evil.example@SSL\\share\\invoice.pdf',
+    '\\\\?\\UNC\\evil.example\\share\\invoice.pdf',
+    '\\\\.\\UNC\\evil.example\\share\\invoice.pdf',
+    '\\??\\UNC\\evil.example\\share\\invoice.pdf',
+    '\\\\evil.example',
+  ])('never looks for %s', (typed) => {
+    const { fs, touched } = windowsDisk(typed);
+    const resolve = createAttachmentResolver('C:\\Lists', [], fs, 'win32');
+    touched.length = 0;
+    expect(resolve(typed)).toMatchObject({ problem: 'network', path: null });
+    expect(createAttachmentResolver(null, [], fs, 'win32')(typed).problem).toBe('network');
+    expect(touched).toEqual([]);
+  });
+
+  it('still finds files on the share the list is on, or one already approved', () => {
+    const office = '\\\\office\\sales\\brochures\\a.pdf';
+    const { fs, touched } = windowsDisk(office);
+    const onShare = createAttachmentResolver('\\\\Office\\Sales\\lists', [], fs, 'win32');
+    expect(onShare(office)).toMatchObject({ problem: null, path: office });
+    expect(onShare('..\\brochures\\a.pdf').problem).not.toBe('network');
+    const approved = createAttachmentResolver('C:\\Lists', ['\\\\office\\sales'], fs, 'win32');
+    expect(approved(office)).toMatchObject({ problem: null, outsideFolder: null });
+
+    touched.length = 0;
+    expect(onShare('\\\\evil\\sales\\a.pdf').problem).toBe('network');
+    expect(onShare('\\\\office\\other\\a.pdf').problem).toBe('network');
+    expect(touched).toEqual([]);
+  });
+
+  it('does not let a list opened by its long path open every server', () => {
+    const { fs } = windowsDisk();
+    const resolve = createAttachmentResolver('\\\\?\\UNC\\office\\sales', [], fs, 'win32');
+    expect(resolve('\\\\?\\UNC\\evil\\s\\a.pdf').problem).toBe('network');
+  });
+
+  it('finds ordinary Windows files as before', () => {
+    const { fs } = windowsDisk('C:\\Lists\\invoices\\1.pdf', 'D:\\x.pdf');
+    const resolve = createAttachmentResolver('C:\\Lists', [], fs, 'win32');
+    expect(resolve('invoices/1.pdf')).toMatchObject({ problem: null, outsideFolder: null });
+    expect(resolve('D:\\x.pdf')).toMatchObject({ problem: null, outsideFolder: 'D:\\' });
+  });
+});

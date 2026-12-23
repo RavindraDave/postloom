@@ -150,14 +150,17 @@ describe('SendPage', () => {
                 id: 'attachmentOutside' as const,
                 severity: 'worthALook' as const,
                 rows: [3],
-                values: { folder: '/home/asha/Brochures', folders: 1 },
               },
             ],
             toSendRows: [2, 3, 4],
             leftOut: { skipped: 0, disabled: 0, doNotEmail: 0, duplicate: 0 },
             dailyLimit: 450,
             remainingToday: 450,
-            attachments: { files: 2, bytes: 1_572_864, outsideFolders: ['/home/asha/Brochures'] },
+            attachments: {
+              files: 2,
+              bytes: 1_572_864,
+              outsideFolders: ['/home/asha/Brochures', '/home/asha/Documents'],
+            },
           }),
         ),
         row: vi.fn((input: { rowNo: number }) =>
@@ -168,8 +171,14 @@ describe('SendPage', () => {
             bcc: [],
             values: { 'First Name': 'Asha' },
             attachments: [
-              { name: 'INV-1.pdf', size: 1_048_576, problem: null },
-              { name: 'gone.pdf', size: 0, problem: 'missing' as const },
+              {
+                name: 'INV-1.pdf',
+                size: 1_048_576,
+                problem: null,
+                outsideFolder: '/home/asha/Documents',
+              },
+              { name: 'gone.pdf', size: 0, problem: 'missing' as const, outsideFolder: null },
+              { name: 'x.pdf', size: 0, problem: 'network' as const, outsideFolder: null },
             ],
           }),
         ),
@@ -187,9 +196,15 @@ describe('SendPage', () => {
     expect(screen.getByText('(Not found)')).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Some files come from a folder you haven't used before: /home/asha/Brochures",
+        "Some files come from 2 folders you haven't used before. Check that you meant to send files from all of them:",
       ),
     ).toBeInTheDocument();
+    // One row can name several folders; everything the button would trust is shown.
+    const folders = screen.getByRole('group', { name: "Folders you haven't used before" });
+    expect(folders).toHaveTextContent('/home/asha/Brochures');
+    expect(folders).toHaveTextContent('/home/asha/Documents');
+    expect(screen.getByText('From /home/asha/Documents')).toBeInTheDocument();
+    expect(screen.getByText('(On another computer, not opened)')).toBeInTheDocument();
     await userEvent.click(
       screen.getByRole('button', { name: 'These are fine, trust these folders' }),
     );

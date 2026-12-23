@@ -6,6 +6,7 @@ import {
   List,
   Loader,
   Paper,
+  ScrollArea,
   SegmentedControl,
   Stack,
   Switch,
@@ -62,8 +63,15 @@ const LEAVE_OUT: ReadonlySet<RecipientProblemInfo['id']> = new Set([
   'doNotEmailSome',
   'attachmentMissing',
   'attachmentBlocked',
+  'attachmentNetwork',
   'attachmentTooBig',
 ]);
+
+const FILE_PROBLEM = {
+  missing: 'send.check.fileMissing',
+  blocked: 'send.check.fileBlocked',
+  network: 'send.check.fileNetwork',
+} as const;
 
 /** A file size in words people know ("1.4 MB", "320 KB"). */
 export function formatSize(bytes: number): string {
@@ -176,6 +184,7 @@ export function CheckStep({
                   <ProblemCard
                     key={`${problem.id}-${String(problem.values?.['field'] ?? '')}`}
                     problem={problem}
+                    outsideFolders={result.attachments.outsideFolders}
                     sendDuplicatesOnce={sendDuplicatesOnce}
                     onLeaveOut={() => {
                       onSkipRows([...new Set([...skipRows, ...problem.rows])]);
@@ -234,6 +243,7 @@ export function CheckStep({
 
 function ProblemCard({
   problem,
+  outsideFolders,
   sendDuplicatesOnce,
   onLeaveOut,
   onMatchColumns,
@@ -241,6 +251,8 @@ function ProblemCard({
   onTrustFolders,
 }: {
   problem: RecipientProblemInfo;
+  /** Every folder "trust these folders" would trust: all are shown. */
+  outsideFolders: string[];
   sendDuplicatesOnce: boolean;
   onLeaveOut: () => void;
   onMatchColumns: () => void;
@@ -261,10 +273,29 @@ function ProblemCard({
       <Stack gap={6}>
         <Text fw={650}>
           {t(`send.check.problems.${messageId(problem)}`, {
-            count: problem.rows.length,
+            count: problem.id === 'attachmentOutside' ? outsideFolders.length : problem.rows.length,
             ...problem.values,
           })}
         </Text>
+        {problem.id === 'attachmentOutside' && (
+          <ScrollArea.Autosize
+            mah={180}
+            type="auto"
+            viewportProps={{
+              tabIndex: 0,
+              role: 'group',
+              'aria-label': t('send.check.outsideFolders'),
+            }}
+          >
+            <List size="sm" spacing={2}>
+              {outsideFolders.map((folder) => (
+                <List.Item key={folder} style={{ overflowWrap: 'anywhere' }}>
+                  {folder}
+                </List.Item>
+              ))}
+            </List>
+          </ScrollArea.Autosize>
+        )}
         {problem.id === 'overDailyLimit' && <Text size="sm">{t('send.check.overLimitHelp')}</Text>}
         {problem.id === 'doNotEmailSome' && (
           <>
@@ -451,18 +482,17 @@ function PersonPreview({
                       {file.problem ? (
                         <Text span c="red" size="sm">
                           {' '}
-                          (
-                          {t(
-                            file.problem === 'missing'
-                              ? 'send.check.fileMissing'
-                              : 'send.check.fileBlocked',
-                          )}
-                          )
+                          ({t(FILE_PROBLEM[file.problem])})
                         </Text>
                       ) : (
                         <Text span c="var(--pl-muted)" size="sm">
                           {' '}
                           ({formatSize(file.size)})
+                        </Text>
+                      )}
+                      {file.outsideFolder && (
+                        <Text size="sm" c="var(--pl-ink-soft)" style={{ overflowWrap: 'anywhere' }}>
+                          {t('send.check.fileFrom', { folder: file.outsideFolder })}
                         </Text>
                       )}
                     </div>

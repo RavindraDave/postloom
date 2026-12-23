@@ -22,6 +22,7 @@ export type RecipientProblemId =
   // Attachment problems are found in the main process, which can see the files.
   | 'attachmentMissing'
   | 'attachmentBlocked'
+  | 'attachmentNetwork'
   | 'attachmentTooBig'
   | 'attachmentOutside';
 

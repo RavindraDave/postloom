@@ -155,6 +155,7 @@ export function createListService({
     const files = new Map<number, AttachmentFile[]>();
     const missing: number[] = [];
     const blocked: number[] = [];
+    const network: number[] = [];
     const tooBig: number[] = [];
     const outside = new Map<string, number[]>();
     let fileCount = 0;
@@ -164,6 +165,7 @@ export function createListService({
       files.set(person.rowNo, found);
       if (found.some((file) => file.problem === 'missing')) missing.push(person.rowNo);
       if (found.some((file) => file.problem === 'blocked')) blocked.push(person.rowNo);
+      if (found.some((file) => file.problem === 'network')) network.push(person.rowNo);
       const size = found.reduce((sum, file) => sum + file.size, 0);
       if (size > MAX_ATTACHMENT_BYTES) tooBig.push(person.rowNo);
       fileCount += found.length;
@@ -178,6 +180,8 @@ export function createListService({
     const problems = [...result.problems];
     if (blocked.length)
       problems.push({ id: 'attachmentBlocked', severity: 'mustFix', rows: blocked });
+    if (network.length)
+      problems.push({ id: 'attachmentNetwork', severity: 'mustFix', rows: network });
     if (missing.length)
       problems.push({ id: 'attachmentMissing', severity: 'mustFix', rows: missing });
     if (tooBig.length) {
@@ -194,7 +198,6 @@ export function createListService({
         id: 'attachmentOutside',
         severity: 'worthALook',
         rows: [...new Set([...outside.values()].flat())].sort((a, b) => a - b),
-        values: { folder: outsideFolders[0] ?? '', folders: outsideFolders.length },
       });
     }
     flagged.set(input.token, outsideFolders);
@@ -288,7 +291,12 @@ export function createListService({
         values: recipient.values,
         attachments: recipient.attachments.map((typed) => {
           const file = resolveFile(typed);
-          return { name: file.name, size: file.size, problem: file.problem };
+          return {
+            name: file.name,
+            size: file.size,
+            problem: file.problem,
+            outsideFolder: file.outsideFolder,
+          };
         }),
       };
     },

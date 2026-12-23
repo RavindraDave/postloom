@@ -56,7 +56,8 @@ describe('diagnostics', () => {
       templateVersionId: version.id,
       senderProfileId: sender.id,
       emailAccountId: account.id,
-      settings: { delayMs: 2000, dailyLimit: 450 },
+      // As a scheduled send records them.
+      settings: { delayMs: 2000, dailyLimit: 450, fromAddress: 'asha@secret-company.example' },
       sourceFileName: 'secret-customers.xlsx',
       sourceFileSha256: 'x',
       mapping: {},

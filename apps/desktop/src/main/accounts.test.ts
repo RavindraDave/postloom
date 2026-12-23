@@ -267,6 +267,29 @@ describe('email accounts', () => {
       expect(verify).not.toHaveBeenCalled();
     });
 
+    it('changes nothing when the keychain refuses the new password', async () => {
+      const { id } = await handlers['accounts:create'](gmail);
+      const locked = createAccountHandlers({
+        repos,
+        vault: {
+          ...fakeVault(),
+          encrypt: () => {
+            throw new AppError({ code: 'UNEXPECTED', messageKey: 'errors.secretsUnavailable' });
+          },
+        },
+        smtp: { verify, send },
+      });
+      await expect(
+        locked['accounts:update']({ id, host: 'smtp.elsewhere.example', password: 'new one' }),
+      ).rejects.toMatchObject({ messageKey: 'errors.secretsUnavailable' });
+      // The old password is still only paired with the server it was saved for.
+      expect((await repos.accounts.get(id)).host).toBe('smtp.gmail.com');
+      await expect(locked['accounts:create']({ ...gmail, name: 'Another' })).rejects.toMatchObject({
+        messageKey: 'errors.secretsUnavailable',
+      });
+      expect(await repos.accounts.list()).toHaveLength(1);
+    });
+
     it('checks a new sign-in name on the same server with the saved password', async () => {
       const { id } = await handlers['accounts:create'](gmail);
       verify.mockClear();
