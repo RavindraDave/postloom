@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 
 const escape = (text: string) =>
-  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** A number shown in one of Excel's formats, e.g. a time: `{ value: 0.25, format: 'h:mm' }`. */
 export interface FormattedCell {
