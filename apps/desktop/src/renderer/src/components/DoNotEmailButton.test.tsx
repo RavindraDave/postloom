@@ -9,7 +9,7 @@ describe('DoNotEmailButton', () => {
     const api = mockApi();
     renderWithProviders(<DoNotEmailButton addresses={['ben@example.com']} onList={false} />);
     await userEvent.click(
-      screen.getByRole('button', { name: "Don't email ben@example.com again" }),
+      screen.getByRole('button', { name: "Don't email again: ben@example.com" }),
     );
     const dialog = await screen.findByRole('dialog', { name: 'Stop emailing this person?' });
     expect(dialog).toHaveTextContent(

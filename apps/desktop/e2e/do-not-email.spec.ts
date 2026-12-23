@@ -138,7 +138,7 @@ test('someone on the "Do not email" list is left out of a send, also when added 
   const found = page.getByRole('table', { name: 'People found in this send' });
   await expect(found).toContainText('p5@example.com');
   await expect(found).toContainText('Not sent yet');
-  await found.getByRole('button', { name: "Don't email p5@example.com again" }).click();
+  await found.getByRole('button', { name: "Don't email again: p5@example.com" }).click();
   const ask = page.getByRole('dialog', { name: 'Stop emailing this person?' });
   await expect(ask).toContainText('never send to them again');
   await expectAccessible(page, 'the "Don\'t email again" question');
@@ -171,7 +171,7 @@ test('someone on the "Do not email" list is left out of a send, also when added 
 
   // The address that doesn't work goes on the list from the results; trying
   // the failed ones again then leaves it out instead of trying it.
-  await notEmailed.getByRole('button', { name: "Don't email nobody@example.com again" }).click();
+  await notEmailed.getByRole('button', { name: "Don't email again: nobody@example.com" }).click();
   await ask.getByRole('textbox', { name: 'Why (optional)' }).fill("Address doesn't work");
   await ask.getByRole('button', { name: "Don't email again" }).click();
   await expect(ask).toBeHidden();
@@ -197,7 +197,7 @@ test('someone on the "Do not email" list is left out of a send, also when added 
   await page.getByRole('searchbox', { name: 'Search the list' }).fill('');
   await expect(listTable(page).getByRole('row')).toHaveCount(4);
 
-  await page.getByRole('button', { name: 'Take p2@example.com off the list' }).click();
+  await page.getByRole('button', { name: 'Take off the list: p2@example.com' }).click();
   const confirm = page.getByRole('dialog', { name: 'Take this person off the list?' });
   await expect(confirm).toContainText('Postloom will be able to email p2@example.com again');
   await expectAccessible(page, 'the "Take off the list" question');

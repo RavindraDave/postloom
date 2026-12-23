@@ -265,7 +265,7 @@ describe('DoNotEmailPage', () => {
     const list = fakeList([BEN, CARA]);
     renderPage({ doNotEmail: list });
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Take ben@example.com off the list' }),
+      await screen.findByRole('button', { name: 'Take off the list: ben@example.com' }),
     );
     const dialog = await screen.findByRole('dialog', { name: 'Take this person off the list?' });
     expect(dialog).toHaveTextContent(
@@ -280,7 +280,7 @@ describe('DoNotEmailPage', () => {
     expect(list.remove).not.toHaveBeenCalled();
 
     await userEvent.click(
-      screen.getByRole('button', { name: 'Take ben@example.com off the list' }),
+      screen.getByRole('button', { name: 'Take off the list: ben@example.com' }),
     );
     await userEvent.click(
       within(await screen.findByRole('dialog')).getByRole('button', { name: 'Take off the list' }),
@@ -293,7 +293,7 @@ describe('DoNotEmailPage', () => {
     expect(list.remove).toHaveBeenCalledWith({ email: 'ben@example.com' });
     await waitFor(() => {
       expect(
-        screen.queryByRole('button', { name: 'Take ben@example.com off the list' }),
+        screen.queryByRole('button', { name: 'Take off the list: ben@example.com' }),
       ).toBeNull();
     });
     expect(screen.getByTestId('do-not-email-count')).toHaveTextContent('1 address is on the list.');
@@ -307,7 +307,7 @@ describe('DoNotEmailPage', () => {
     renderPage({ doNotEmail: list });
     await userEvent.click(await screen.findByRole('button', { name: 'Next page' }));
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Take person50@example.com off the list' }),
+      await screen.findByRole('button', { name: 'Take off the list: person50@example.com' }),
     );
     await userEvent.click(
       within(await screen.findByRole('dialog')).getByRole('button', { name: 'Take off the list' }),
@@ -333,7 +333,7 @@ describe('DoNotEmailPage', () => {
       });
     });
 
-    screen.getByRole('button', { name: 'Take ben@example.com off the list' }).focus();
+    screen.getByRole('button', { name: 'Take off the list: ben@example.com' }).focus();
     await userEvent.keyboard('{Enter}');
     const dialog = await screen.findByRole('dialog');
     // Escape closes the question without taking anyone off.

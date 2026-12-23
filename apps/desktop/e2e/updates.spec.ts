@@ -46,7 +46,7 @@ test('says when a new version is out, and only ever opens its download page', as
   // The quiet note in the sidebar.
   await page
     .getByRole('navigation', { name: 'Main' })
-    .getByRole('button', { name: `Download Postloom ${NEWER} (opens your browser)` })
+    .getByRole('button', { name: `Get it: Postloom ${NEWER} (opens your browser)` })
     .click();
   await expect
     .poll(() => app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened))
