@@ -59,10 +59,19 @@ describe('SendersPage', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Add a sender' });
     await userEvent.type(within(dialog).getByLabelText(/Name people see/), 'Club News');
     await userEvent.type(within(dialog).getByLabelText(/Replies go to/), 'not-an-email');
+    await userEvent.type(within(dialog).getByLabelText(/\(Cc, optional\)/), 'boss');
+    await userEvent.type(
+      within(dialog).getByLabelText(/\(Bcc, optional\)/),
+      'a@example.com; b@example.com',
+    );
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add sender' }));
-    expect(within(dialog).getByText(/doesn't look like an email address/)).toBeInTheDocument();
+    expect(within(dialog).getAllByText(/doesn't look like an email address/)).toHaveLength(2);
+
+    expect(within(dialog).getByText(/“boss” doesn't look like/)).toBeInTheDocument();
+    expect(api.senders.create).not.toHaveBeenCalled();
 
     await userEvent.clear(within(dialog).getByLabelText(/Replies go to/));
+    await userEvent.type(within(dialog).getByLabelText(/\(Cc, optional\)/), '@example.com');
     // The signature has its own editor (checked end to end); none is needed to add a sender.
     expect(within(dialog).getByRole('textbox', { name: 'Signature' })).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add sender' }));
@@ -73,6 +82,8 @@ describe('SendersPage', () => {
         fromName: 'Club News',
         fromAddress: 'asha@example.com',
         replyTo: null,
+        defaultCc: ['boss@example.com'],
+        defaultBcc: ['a@example.com', 'b@example.com'],
         signature: null,
       });
     });

@@ -272,6 +272,8 @@ function useRefreshPeople() {
     Promise.all([
       client.invalidateQueries({ queryKey: queryKeys.accounts }),
       client.invalidateQueries({ queryKey: queryKeys.senders }),
+      // Previews show who a sender always copies in.
+      client.invalidateQueries({ queryKey: ['lists', 'row'] }),
     ]);
 }
 
@@ -452,10 +454,17 @@ export function useCheckList(input: CheckListInput | null) {
 }
 
 /** One person's addresses and details, for the preview. */
-export function useListRow(input: (ListChoices & { rowNo: number }) | null) {
+export function useListRow(
+  input: (ListChoices & { rowNo: number; senderId?: string | undefined }) | null,
+) {
   return useQuery({
     queryKey: ['lists', 'row', input] as const,
-    queryFn: () => unwrap(window.postloom.recipients.row(input as ListChoices & { rowNo: number })),
+    queryFn: () =>
+      unwrap(
+        window.postloom.recipients.row(
+          input as ListChoices & { rowNo: number; senderId?: string | undefined },
+        ),
+      ),
     enabled: input !== null,
     placeholderData: keepPreviousData,
     staleTime: Infinity,

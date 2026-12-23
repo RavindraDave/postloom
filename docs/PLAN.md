@@ -315,7 +315,8 @@ Send override → Template → Sender Profile → Email Account → App defaults
 | Delay between emails | ✓ | ✓ | ✓ | | ✓ |
 | Daily limit | ✓ | ✓ (replaces the app default; above the provider's figure only once confirmed) | | | |
 | Sender profile | | | | ✓ (default) | ✓ |
-| From name / reply-to / CC / BCC | | | ✓ | | ✓ |
+| From name / reply-to | | | ✓ | | ✓ |
+| CC / BCC (added to the list's own columns, not instead of them) | | | ✓ | | |
 | Signature / brand kit | | | ✓ | ✓ (override) | |
 | Attachments | | | | ✓ | ✓ (add) |
 | Require test send | ✓ | | | | ✓ (skip with confirm) |

@@ -6,6 +6,7 @@ import {
   storedSignInName,
   type EmailAccount,
   type SenderProfile,
+  normaliseEmail,
 } from '@postloom/core';
 import type { EmailAccountInfo, SenderInfo } from '@postloom/contracts';
 import type { Repositories } from '@postloom/db';
@@ -15,6 +16,7 @@ import {
   writeDocumentToMjml,
   type WriteDocument,
 } from '@postloom/editor';
+import { splitAddresses } from '@postloom/recipients';
 import { compileMjml, sendEmail, verifySmtpAccount, type SmtpAccountConfig } from '@postloom/email';
 import { saveSenderBrand, senderBrand } from './brand';
 import {
@@ -238,6 +240,7 @@ export function createAccountHandlers({
       fromName: sender.fromName,
       fromAddress: sender.fromAddress,
       replyTo: sender.replyTo,
+      ...senderCopies(sender),
       delayMs: sender.delayMs,
       signature: signatureFromStored(sender.signature),
       templateCount: await repos.senders.templateCount(sender.id),
@@ -498,8 +501,8 @@ export function createAccountHandlers({
         fromName: input.fromName,
         fromAddress: input.fromAddress,
         replyTo: input.replyTo ?? null,
-        defaultCc: null,
-        defaultBcc: null,
+        defaultCc: copiesToStored(input.defaultCc),
+        defaultBcc: copiesToStored(input.defaultBcc),
         brandKitId: null,
         delayMs: input.delayMs ?? null,
         signature: signatureToStored(input.signature),
@@ -507,9 +510,11 @@ export function createAccountHandlers({
       return senderInfo(sender.id);
     },
 
-    'senders:update': async ({ id, signature, ...changes }) => {
+    'senders:update': async ({ id, signature, defaultCc, defaultBcc, ...changes }) => {
       await repos.senders.update(id, {
         ...definedOnly(changes),
+        ...(defaultCc !== undefined && { defaultCc: copiesToStored(defaultCc) }),
+        ...(defaultBcc !== undefined && { defaultBcc: copiesToStored(defaultBcc) }),
         // An empty signature is no signature.
         ...(signature !== undefined && { signature: signatureToStored(signature) }),
       });
@@ -527,6 +532,17 @@ export function createAccountHandlers({
     },
   };
 }
+
+/** The people a sender always copies in, kept as one line of text each for Cc and Bcc. */
+export function senderCopies(sender: Pick<SenderProfile, 'defaultCc' | 'defaultBcc'>) {
+  return {
+    defaultCc: splitAddresses(sender.defaultCc ?? '').valid,
+    defaultBcc: splitAddresses(sender.defaultBcc ?? '').valid,
+  };
+}
+
+const copiesToStored = (addresses: string[] = []): string | null =>
+  [...new Set(addresses.map(normaliseEmail))].join(', ') || null;
 
 type DefinedOnly<T> = { [K in keyof T]?: Exclude<T[K], undefined> };
 
