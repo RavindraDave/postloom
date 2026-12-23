@@ -9,6 +9,7 @@ import {
   guessMapping,
   matchFields,
   reconcileMapping,
+  reopenMapping,
   toRecipientTable,
   withCopies,
   type ColumnMapping,
@@ -68,12 +69,9 @@ interface SavedList {
   path: string;
   sheet: string;
   mapping: ColumnMapping;
-  /** A fingerprint of the column names, to notice when they change. */
-  columns: string;
+  /** All the column names, to notice when they change. */
+  columns: string[];
 }
-
-const columnsOf = (table: RecipientTable) =>
-  createHash('sha256').update(JSON.stringify(table.headers)).digest('hex');
 
 /** The choices made in the send wizard, as checked before sending. */
 export interface ListChoices {
@@ -306,7 +304,7 @@ export function createListService({
       })),
 
     'recipients:save': async ({ token, sheet, name, mapping }) => {
-      const columns = columnsOf(sheetFor(token, sheet));
+      const columns = sheetFor(token, sheet).headers;
       const path = lists.get(token)?.path;
       if (!path) throw new AppError({ code: 'NOT_FOUND', messageKey: 'errors.listGone' });
       const all = await savedLists();
@@ -337,14 +335,8 @@ export function createListService({
         lists.delete(list.token);
         throw new AppError({ code: 'NOT_FOUND', messageKey: 'errors.savedListSheet' });
       }
-      const mapping =
-        columnsOf(table) === saved.columns
-          ? saved.mapping
-          : reconcileMapping(saved.mapping, table.headers);
-      const columnsChanged = (Object.keys(mapping) as (keyof ColumnMapping)[]).some(
-        (key) => mapping[key] !== saved.mapping[key],
-      );
-      return { list, name: saved.name, sheet: saved.sheet, mapping, columnsChanged };
+      const { mapping, changed } = reopenMapping(saved.mapping, saved.columns, table.headers);
+      return { list, name: saved.name, sheet: saved.sheet, mapping, columnsChanged: changed };
     },
 
     'recipients:forgetSaved': async ({ id }) => {

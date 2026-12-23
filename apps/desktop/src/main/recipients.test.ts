@@ -163,7 +163,7 @@ describe('saved lists', () => {
     onDisk.set(PATH, 'Mail,Email address,Send?\nx,asha@example.com,no');
     expect(await handlers['recipients:openSaved']({ id })).toMatchObject({
       columnsChanged: true,
-      mapping: { enabled: 'Send?' },
+      mapping: { to: null, enabled: 'Send?' },
     });
     // A new column that changes nothing is no reason to ask.
     onDisk.set(PATH, 'Email,First Name,Notes\nasha@example.com,Asha,x');
@@ -173,8 +173,8 @@ describe('saved lists', () => {
     });
   });
 
-  it('keeps a choice the guess would make differently, while the columns are the same', async () => {
-    const text = 'Email,Send?\nasha@example.com,no';
+  it('keeps the choices made, even where Postloom would guess differently', async () => {
+    const text = 'Email,Bcc,Send?\nasha@example.com,ben@example.com,no';
     onDisk.set(PATH, text);
     picked = { ...csv(text), path: PATH };
     const list = await handlers['recipients:pick'](undefined);
@@ -185,9 +185,26 @@ describe('saved lists', () => {
       mapping,
     });
     const [saved] = await handlers['recipients:saved'](undefined);
+    const open = () => handlers['recipients:openSaved']({ id: saved?.id ?? '' });
+    expect(await open()).toMatchObject({ columnsChanged: false, mapping });
+    // Something added elsewhere doesn't bring back what was turned off.
+    onDisk.set(PATH, 'Email,Bcc,Send?,Notes\nasha@example.com,ben@example.com,no,x');
+    expect(await open()).toMatchObject({ columnsChanged: false, mapping });
+  });
+
+  it('never moves to another column with the same heading', async () => {
+    const text = 'Email,Email,Name\ncustomer@example.com,manager@example.com,Asha';
+    onDisk.set(PATH, text);
+    picked = { ...csv(text), path: PATH };
+    const list = await handlers['recipients:pick'](undefined);
+    const token = list?.token ?? '';
+    await handlers['recipients:save']({ token, sheet: 'invoices', name: 'All', mapping });
+    const [saved] = await handlers['recipients:saved'](undefined);
+    onDisk.set(PATH, 'Email,Name\nmanager@example.com,Asha');
+    // Nobody can be sent to until the column is chosen again.
     expect(await handlers['recipients:openSaved']({ id: saved?.id ?? '' })).toMatchObject({
-      columnsChanged: false,
-      mapping: { enabled: null },
+      columnsChanged: true,
+      mapping: { to: null },
     });
   });
 

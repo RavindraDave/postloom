@@ -70,11 +70,16 @@ export function SendPage() {
         ? Boolean(choices && senderId)
         : false;
 
-  const resetList = (next: PickedList | null, nextSheet: string) => {
+  const resetList = (
+    next: PickedList | null,
+    nextSheet: string,
+    from: OpenedList | null = null,
+  ) => {
     setList(next);
     setSheet(nextSheet);
-    setOpened(null);
-    setMapping(null);
+    setOpened(from);
+    // A saved list's columns are for its own sheet only.
+    setMapping(from?.sheet === nextSheet ? from.mapping : null);
     setFieldMap(null);
     setSkipRows([]);
     setTested(false);
@@ -98,17 +103,15 @@ export function SendPage() {
           sheet={sheet}
           inspected={addresses}
           mapping={effectiveMapping}
-          opened={opened}
+          opened={opened?.sheet === sheet ? opened : null}
           onOpened={(next) => {
-            resetList(next.list, next.sheet);
-            setMapping(next.mapping);
-            setOpened(next);
+            resetList(next.list, next.sheet, next);
           }}
           onPicked={(picked) => {
             resetList(picked, picked.sheets[0]?.name ?? '');
           }}
           onSheet={(name) => {
-            if (list) resetList(list, name);
+            if (list) resetList(list, name, opened);
           }}
           onMapping={(next) => {
             setMapping(next);

@@ -1,4 +1,5 @@
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { MAX_SPREADSHEET_BYTES } from '@postloom/recipients';
+import { mkdtemp, realpath, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -26,5 +27,14 @@ it('tells a file that has gone from one that can’t be opened', async () => {
   });
   await expect(readSavedSpreadsheet(folder)).rejects.toMatchObject({
     messageKey: 'errors.savedListUnreadable',
+  });
+});
+
+it('refuses a file that is too big, before reading it', async () => {
+  const path = join(folder, 'big.csv');
+  await writeFile(path, '');
+  await truncate(path, MAX_SPREADSHEET_BYTES + 1);
+  await expect(readSavedSpreadsheet(path)).rejects.toMatchObject({
+    messageKey: 'errors.spreadsheetTooBig',
   });
 });

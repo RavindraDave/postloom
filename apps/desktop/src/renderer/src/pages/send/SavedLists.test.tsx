@@ -54,6 +54,36 @@ describe('saved lists', () => {
     expect(screen.getByText(/replaces the saved list called “Customers”/)).toBeInTheDocument();
   });
 
+  it('goes back to the saved columns after a look at another sheet', async () => {
+    const two = { ...SAMPLE_LIST, sheets: [...SAMPLE_LIST.sheets, { name: 'Old', rowCount: 1 }] };
+    mockApi({
+      recipients: {
+        saved: vi.fn(saved),
+        openSaved: vi.fn(() =>
+          ok({
+            list: two,
+            name: 'Customers',
+            sheet: 'Sheet1',
+            mapping: { ...mapping, to: 'Invoice No' },
+            columnsChanged: false,
+          }),
+        ),
+      },
+    });
+    renderWithProviders(<SendPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Use the list Customers' }));
+    const to = () => screen.findByRole('combobox', { name: /^Send to/ });
+    const pick = async (sheet: RegExp) => {
+      await userEvent.click(screen.getByRole('combobox', { name: 'Sheet' }));
+      await userEvent.click(await screen.findByRole('option', { name: sheet }));
+    };
+    expect(await to()).toHaveValue('Invoice No');
+    await pick(/^Old/);
+    expect(await to()).toHaveValue('Email');
+    await pick(/^Sheet1/);
+    expect(await to()).toHaveValue('Invoice No');
+  });
+
   it('removes one without touching the file', async () => {
     const api = mockApi({ recipients: { saved: vi.fn(saved) } });
     renderWithProviders(<SendPage />);
