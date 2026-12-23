@@ -70,7 +70,11 @@ test('people a sender always copies in are in the check and get every email', as
     await page.getByRole('button', { name: 'Continue' }).first().click();
     await page.getByRole('button', { name: 'Send now' }).click();
 
-    await expect.poll(() => mail.received.length, { timeout: 20_000 }).toBe(1);
+    // Finished, not just received: closing part-way asks whether to stop.
+    await expect(page.getByRole('status').filter({ hasText: 'Done! 1 email sent.' })).toBeVisible({
+      timeout: 20_000,
+    });
+    expect(mail.received).toHaveLength(1);
     expect(mail.received[0]?.to).toEqual([
       'p1@example.com',
       'boss@example.com',
