@@ -69,12 +69,30 @@ describe('checking a sender’s domain', () => {
     expect(
       await spf('v=spf1 redirect=a.example', {
         'a.example': ['v=spf1 include:b.example ~all'],
-        'b.example': ['V=SPF1 a ?include:_spf.google.com.'],
+        'b.example': ['V=SPF1 a +include:_spf.google.com.'],
       }),
     ).toBe('ok');
     expect(await spf('v=spf1 -all redirect=_spf.google.com')).toBe('notListed');
     expect(await spf('v=spf1 include:%{i}._spf.example -all')).toBe('present');
     expect(await spf('v=spf10 include:_spf.google.com')).toBe('missing');
+  });
+
+  it('is only happy with a rule that really lets the provider send', async () => {
+    const google = 'include:_spf.google.com';
+    // Nothing after "all" is ever read, and "-", "~" and "?" don't let anyone in.
+    expect(await spf(`v=spf1 -all ${google}`)).toBe('notListed');
+    expect(await spf(`v=spf1 -${google} ${google} -all`)).toBe('notListed');
+    expect(await spf(`v=spf1 ~${google} -all`)).toBe('notListed');
+    expect(await spf(`v=spf1 ?${google} -all`)).toBe('notListed');
+    const inner = (text: string) => ({ 'a.example': [text] });
+    expect(await spf('v=spf1 -include:a.example', inner(`v=spf1 ${google}`))).toBe('notListed');
+    expect(await spf('v=spf1 redirect=a.example', inner(`v=spf1 -${google}`))).toBe('notListed');
+    // An included record that says no only means "keep looking".
+    expect(await spf(`v=spf1 include:a.example ${google}`, inner(`v=spf1 -${google} -all`))).toBe(
+      'ok',
+    );
+    // Letting everyone in isn't a list with the provider on it.
+    expect(await spf('v=spf1 +all')).toBe('present');
   });
 
   it('gives up where mail servers do, even on records that go round in circles', async () => {
@@ -92,6 +110,30 @@ describe('checking a sender’s domain', () => {
     expect(
       await check({ ...records, 'selector2._domainkey.brightlane.example': [KEY] }, microsoft),
     ).toMatchObject({ dkim: 'ok' });
+  });
+
+  it('finds keys and policies that are there but can’t be used', async () => {
+    const broken = await check({
+      ...GOOD,
+      'google._domainkey.brightlane.example': ['v=DKIM1; p=MIIB...'],
+      '_dmarc.brightlane.example': ['v=DMARC1; p=rejcet'],
+    });
+    expect(broken).toMatchObject({ dkim: 'invalid', dmarc: 'invalid' });
+    const fine = await check({
+      ...GOOD,
+      'google._domainkey.brightlane.example': ['v=DKIM1; p=MIIB Ijan+/==; t=s'],
+      // Servers read a bad policy as "none" when reports are asked for.
+      '_dmarc.brightlane.example': ['v=DMARC1; p=typo; rua=mailto:x@brightlane.example'],
+    });
+    expect(fine).toMatchObject({ dkim: 'ok', dmarc: 'ok' });
+  });
+
+  it('knows Yahoo’s own addresses from a domain that only starts like them', async () => {
+    const at = (domain: string) => check({ [domain]: [] }, { fromAddress: `asha@${domain}` });
+    expect(await at('yahoo.shop.example')).toMatchObject({ kind: 'own' });
+    for (const domain of ['yahoo.com', 'yahoo.fr', 'yahoo.co.in', 'yahoo.com.br']) {
+      expect(await at(domain)).toMatchObject({ kind: 'mismatch' });
+    }
   });
 
   it('leaves SPF to a sending service, which signs for the domain', async () => {

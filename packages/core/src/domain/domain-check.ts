@@ -16,7 +16,7 @@ export const SPF_STATES = [
   /** A record is there, but Postloom can't tell whether it covers this account. */
   'present',
   'missing',
-  /** It doesn't name the account's provider. */
+  /** It doesn't let the account's provider send. */
   'notListed',
   /** More than one record: servers then ignore them all. */
   'multiple',
@@ -28,8 +28,8 @@ export const SPF_STATES = [
   'service',
 ] as const;
 /** 'unsure': the key's name is the provider's or the person's own choice, so it can't be looked up. */
-export const DKIM_STATES = ['ok', 'missing', 'unsure'] as const;
-export const DMARC_STATES = ['ok', 'missing', 'multiple'] as const;
+export const DKIM_STATES = ['ok', 'missing', 'invalid', 'unsure'] as const;
+export const DMARC_STATES = ['ok', 'missing', 'invalid', 'multiple'] as const;
 
 export type DomainCheck = { domain: string } & (
   | {
@@ -123,8 +123,8 @@ function providerAt(host: string): ProviderId | undefined {
 const spfRecords = (records: string[]) => records.filter((text) => /^v=spf1(\s|$)/i.test(text));
 
 /**
- * Reads the record the way a mail server does: in order, following the
- * records it includes, until the account's provider is found.
+ * Reads the record the way a mail server does: rule by rule, following the
+ * records it includes, until one decides about the account's provider.
  */
 async function checkSpf(
   records: string[],
@@ -137,32 +137,49 @@ async function checkSpf(
 
   let lookups = 0;
   let unreadable = false as boolean;
-  const read = async (text: string): Promise<'ok' | 'tooMany' | 'broken' | null> => {
+  /** 'pass': the provider may send. 'no': a rule decided otherwise, or none did. */
+  const read = async (text: string): Promise<'pass' | 'no' | 'tooMany' | 'broken'> => {
     const terms = text.toLowerCase().split(/\s+/).slice(1);
-    const hasAll = terms.some((term) => /^[+?~-]?all$/.test(term));
-    // A redirect counts only once nothing else matched, and never beside "all".
-    const redirects = hasAll ? [] : terms.filter((term) => term.startsWith('redirect='));
-    for (const term of [...terms.filter((t) => !t.startsWith('redirect=')), ...redirects]) {
+    const end = terms.findIndex((term) => /^[+?~-]?all$/.test(term));
+    // Nothing after "all" is read. A redirect comes last, and never beside "all".
+    const rules = terms.slice(0, end < 0 ? undefined : end).filter((term) => !isRedirect(term));
+    for (const term of end < 0 ? [...rules, ...terms.filter(isRedirect)] : rules) {
       const next = /^(?:[+?~-]?include:|redirect=)(\S+)$/.exec(term)?.[1]?.replace(/\.$/, '');
       if (next === undefined && !/^[+?~-]?(a|mx|ptr|exists)([:/]|$)/.test(term)) continue;
       lookups += 1;
       if (lookups > MAX_SPF_LOOKUPS) return 'tooMany';
       if (next === undefined) continue;
-      if (next === known?.include || known?.alsoCovers?.test(next)) return 'ok';
-      if (next.includes('%') || !/^[a-z0-9._-]{1,253}$/.test(next)) {
+      let result: Awaited<ReturnType<typeof read>>;
+      if (next === known?.include || known?.alsoCovers?.test(next)) {
+        result = 'pass';
+      } else if (next.includes('%') || !/^[a-z0-9._-]{1,253}$/.test(next)) {
         // Worked out for each email by the server that gets it.
         unreadable = true;
         continue;
+      } else {
+        const found = spfRecords((await lookup(next)) ?? []);
+        if (found.length !== 1) return 'broken';
+        result = await read(found[0] ?? '');
       }
-      const found = spfRecords((await lookup(next)) ?? []);
-      if (found.length !== 1) return 'broken';
-      const inner = await read(found[0] ?? '');
-      if (inner) return inner;
+      // An include that says "no" only means the next rule is read.
+      if (result === 'pass') return /^[?~-]/.test(term) ? 'no' : 'pass';
+      if (result !== 'no') return result;
     }
-    return null;
+    // "+all" lets everyone in: not a list with the provider on it.
+    if (/^\+?all$/.test(terms[end] ?? '')) unreadable = true;
+    return 'no';
   };
-  return (await read(record)) ?? (known?.include && !unreadable ? 'notListed' : 'present');
+  const result = await read(record);
+  if (result === 'pass') return 'ok';
+  if (result !== 'no') return result;
+  return known?.include && !unreadable ? 'notListed' : 'present';
 }
+
+const isRedirect = (term: string) => term.startsWith('redirect=');
+
+/** What a record's tag says, e.g. "none" for p in "v=DMARC1; p=none". */
+const tagValue = (record: string, tag: string) =>
+  new RegExp(`(?:^|;)\\s*${tag}\\s*=([^;]*)`, 'i').exec(record)?.[1]?.trim();
 
 async function checkDkim(
   domain: string,
@@ -173,8 +190,12 @@ async function checkDkim(
     (known?.selectors ?? []).map((selector) => lookup(`${selector}._domainkey.${domain}`)),
   );
   // An empty "p=" is a key that has been taken back.
-  const texts = found.flatMap((records) => records ?? []);
-  if (texts.some((text) => /(^|;)\s*p\s*=\s*[a-z0-9+/]/i.test(text))) return 'ok';
+  const keys = found
+    .flatMap((texts) => texts ?? [])
+    .map((text) => tagValue(text, 'p')?.replace(/\s/g, ''))
+    .filter(Boolean);
+  if (keys.some((key) => key && /^[a-z0-9+/]+={0,2}$/i.test(key))) return 'ok';
+  if (keys.length > 0) return 'invalid';
   return known?.fixedSelectors ? 'missing' : 'unsure';
 }
 
@@ -191,7 +212,13 @@ async function checkDmarc(
       (text) => /^v\s*=\s*DMARC1\s*(;|$)/.test(text) && !/;\s*psd\s*=\s*y/i.test(text),
     );
     if (found.length > 1) return 'multiple';
-    if (found.length === 1) return 'ok';
+    const [record] = found;
+    if (record === undefined) continue;
+    // Servers read a missing or unknown policy as "none" if reports are asked for.
+    const usable =
+      /^(none|quarantine|reject)$/i.test(tagValue(record, 'p') ?? '') ||
+      /^mailto:./i.test(tagValue(record, 'rua') ?? '');
+    return usable ? 'ok' : 'invalid';
   }
   return 'missing';
 }

@@ -57,7 +57,7 @@ export interface ProviderPreset {
   regionHostPattern?: string;
   /**
    * Address domains that suggest this provider. An entry ending in ".*"
-   * matches every ending, e.g. "yahoo.*" matches yahoo.com and yahoo.co.in.
+   * matches every country's ending, e.g. "yahoo.*" matches yahoo.com and yahoo.co.in.
    */
   domains?: readonly string[];
   /** i18n key of the step-by-step help for this provider. */
@@ -290,13 +290,19 @@ export const PROVIDER_PRESETS: Readonly<Record<ProviderId, ProviderPreset>> = {
 
 export const PROVIDER_IDS = Object.keys(PROVIDER_PRESETS) as ProviderId[];
 
+/** "com", "fr", "co.in", "com.br": not "shop.example", which is someone else's domain. */
+const COUNTRY_ENDING = /^(com|[a-z]{2}|com?\.[a-z]{2})$/;
+
 /** Suggests a provider from an email address, e.g. "asha@gmail.com" → gmail. */
 export function guessProvider(emailAddress: string): ProviderId {
   const domain = emailAddress.trim().toLowerCase().split('@')[1] ?? '';
   if (!domain) return 'other';
   const match = Object.values(PROVIDER_PRESETS).find((preset) =>
     preset.domains?.some((known) =>
-      known.endsWith('.*') ? domain.startsWith(known.slice(0, -1)) : domain === known,
+      known.endsWith('.*')
+        ? domain.startsWith(known.slice(0, -1)) &&
+          COUNTRY_ENDING.test(domain.slice(known.length - 1))
+        : domain === known,
     ),
   );
   return match?.id ?? 'other';

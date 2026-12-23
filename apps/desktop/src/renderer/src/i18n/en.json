@@ -127,7 +127,7 @@
       "present": "{{domain}} has a list of who may send for it. Postloom can't tell whether your email provider is on it, so ask them.",
       "missing": "{{domain}} doesn't say who may send for it. Add this text (TXT) record, with anything else that sends email for {{domain}}: v=spf1 include:{{include}} ~all",
       "missingUnknown": "{{domain}} doesn't say who may send for it. Ask your email provider which SPF record to add.",
-      "notListed": "{{domain}} says who may send for it, but your email provider doesn't seem to be on the list. Add this to its existing SPF record: include:{{include}}",
+      "notListed": "{{domain}} says who may send for it, but it doesn't seem to let your email provider send. In its existing SPF record, add this right after v=spf1, and take out any other mention of it: include:{{include}}",
       "multiple": "{{domain}} has more than one SPF record, so other email systems ignore them all. Join them into one.",
       "tooMany": "The SPF record for {{domain}} is too long: it needs more than the 10 lookups that are allowed, so other email systems give up on it. Take out services you no longer use.",
       "broken": "The SPF record for {{domain}} points to another domain that has no usable record. Remove or correct that part.",
@@ -137,12 +137,14 @@
       "name": "Signature on each email (DKIM)",
       "ok": "{{domain}} has a signing key for your email provider.",
       "missing": "No signing key for your email provider was found at {{domain}}. Switch on DKIM for {{domain}} in your email provider's settings, then add the records it gives you.",
+      "invalid": "{{domain}} has a signing key for your email provider, but it's damaged or cut short. Copy the whole record again from your email provider's settings.",
       "unsure": "Only your email provider can say. Check in its settings that DKIM is on for {{domain}}."
     },
     "dmarc": {
       "name": "What to do with fakes (DMARC)",
       "ok": "{{domain}} has this set up.",
       "missing": "{{domain}} doesn't have this yet. Gmail asks for it from anyone sending 5,000 or more emails a day, and it helps smaller senders too. A safe start is a text (TXT) record named _dmarc.{{domain}} with: v=DMARC1; p=none",
+      "invalid": "{{domain}} has a DMARC record, but its policy (the part after p=) isn't one that works. Correct the existing record so it says p=none, p=quarantine or p=reject.",
       "multiple": "{{domain}} has more than one DMARC record, so other email systems ignore them all. Keep one."
     }
   },
