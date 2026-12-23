@@ -32,8 +32,10 @@ for (const scheme of ['light', 'dark'] as const) {
       ['#/senders', heading('Senders & accounts')],
       ['#/history', heading('History')],
       ['#/settings', heading('Settings')],
+      ['#/settings/do-not-email', heading('“Do not email” list')],
       ['#/help', heading('Help')],
       ['#/help/sending', heading('Sending safely')],
+      ['#/help/do-not-email', heading('The “Do not email” list')],
     ];
 
     const found: string[] = [];

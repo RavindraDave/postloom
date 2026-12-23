@@ -10,6 +10,7 @@ import type {
   FieldMapInfo,
   Preferences,
   SaveTemplateInput,
+  ScheduleChoice,
   SendSummary,
   SendTemplateTestInput,
   SignInProvider,
@@ -41,6 +42,7 @@ export const queryKeys = {
   signInProviders: ['signInProviders'] as const,
   accounts: ['accounts'] as const,
   senders: ['senders'] as const,
+  signInStart: ['signInStart'] as const,
 };
 
 export function usePreferences() {
@@ -82,6 +84,30 @@ export function useCheckForUpdate() {
 /** Opens the newer version's download page in the browser. */
 export function useOpenDownloadPage() {
   return useMutation({ mutationFn: () => unwrap(window.postloom.app.openDownloadPage()) });
+}
+
+/** Whether Postloom opens at sign-in, as the computer has it now (it can be changed outside Postloom). */
+export function useSignInStart() {
+  return useQuery({
+    queryKey: queryKeys.signInStart,
+    queryFn: () => unwrap(window.postloom.app.signInStart()),
+    // Asked again whenever the person comes back from the system's own settings.
+    refetchOnWindowFocus: true,
+    staleTime: 0,
+  });
+}
+
+export function useSetSignInStart() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (on: boolean) => unwrap(window.postloom.app.setSignInStart({ on })),
+    // The answer is what the computer says afterwards, which may differ from what was asked.
+    onSuccess: (state) => client.setQueryData(queryKeys.signInStart, state),
+  });
+}
+
+export function useOpenStartupSettings() {
+  return useMutation({ mutationFn: () => unwrap(window.postloom.app.openStartupSettings()) });
 }
 
 export function useUpdatePreferences() {
@@ -410,6 +436,11 @@ export type CheckListInput = ListChoices & {
   sendDuplicatesOnce: boolean;
 };
 
+/** "Send now", with the person's choice about carrying on after the daily limit. */
+export type StartSendInput = CheckListInput & { carryOn?: boolean };
+/** "Send later". */
+export type ScheduleSendInput = CheckListInput & { when: ScheduleChoice; carryOn: boolean };
+
 /** Checks everyone on the list with the current choices. */
 export function useCheckList(input: CheckListInput | null) {
   return useQuery({
@@ -439,7 +470,7 @@ const sendKey = (id: string) => ['sends', id] as const;
 export function useStartSend() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (input: CheckListInput) => unwrap(window.postloom.sends.start(input)),
+    mutationFn: (input: StartSendInput) => unwrap(window.postloom.sends.start(input)),
     onSuccess: (send: SendSummary) => {
       client.setQueryData(sendKey(send.id), send);
       void client.invalidateQueries({ queryKey: ['sends'], exact: true });
@@ -447,13 +478,21 @@ export function useStartSend() {
   });
 }
 
+/** How often a send that will start by itself is looked at again, to show it once it has. */
+const SCHEDULED_REFRESH_MS = 3000;
+
 /** A send, refreshed a few times a second while it's going out. */
 export function useSend(id: string) {
   return useQuery({
     queryKey: sendKey(id),
     queryFn: () => unwrap(window.postloom.sends.get({ id })),
-    refetchInterval: (query) =>
-      query.state.data?.running || query.state.data?.status === 'sending' ? 500 : false,
+    refetchInterval: (query) => {
+      const send = query.state.data;
+      if (send?.running || send?.status === 'sending') return 500;
+      return send?.schedule === 'scheduled' || send?.schedule === 'carryingOn'
+        ? SCHEDULED_REFRESH_MS
+        : false;
+    },
   });
 }
 
@@ -462,6 +501,80 @@ export function useSends() {
   return useQuery({
     queryKey: ['sends'] as const,
     queryFn: () => unwrap(window.postloom.sends.list()),
+    refetchInterval: (query) =>
+      query.state.data?.some(
+        (send) => send.schedule === 'scheduled' || send.schedule === 'carryingOn',
+      )
+        ? SCHEDULED_REFRESH_MS
+        : false,
+  });
+}
+
+// ---------------------------------------------------------- Scheduled sends
+
+/** The computer's time zone and a first time to offer in the picker. */
+export function useScheduleOptions() {
+  return useQuery({
+    queryKey: ['schedule', 'options'] as const,
+    queryFn: () => unwrap(window.postloom.sends.scheduleOptions()),
+    staleTime: 60_000,
+  });
+}
+
+/** What a picked time comes to (and whether it can be used), before anything is saved. */
+export function useSchedulePreview(choice: ScheduleChoice | null) {
+  return useQuery({
+    queryKey: ['schedule', 'preview', choice] as const,
+    queryFn: () => unwrap(window.postloom.sends.previewTime(choice as ScheduleChoice)),
+    enabled: choice !== null,
+    // "Still to come" depends on the clock: never trust an old answer for long.
+    staleTime: 10_000,
+  });
+}
+
+/** Whenever a send's schedule changes: the send itself and every list of sends show it. */
+function useScheduleChange<Input>(call: (input: Input) => Promise<SendSummary>) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: call,
+    onSuccess: (send: SendSummary) => {
+      client.setQueryData(sendKey(send.id), send);
+      void client.invalidateQueries({ queryKey: ['sends'], exact: true });
+      void client.invalidateQueries({ queryKey: ['sends', send.id, 'held'] });
+    },
+  });
+}
+
+/** "Send later": makes a send that starts by itself at the time picked. */
+export function useScheduleSend() {
+  return useScheduleChange((input: ScheduleSendInput) =>
+    unwrap(window.postloom.sends.schedule(input)),
+  );
+}
+
+export function useChangeTime() {
+  return useScheduleChange((input: { id: string; when: ScheduleChoice }) =>
+    unwrap(window.postloom.sends.changeTime(input)),
+  );
+}
+
+export function useCancelSchedule() {
+  return useScheduleChange((id: string) => unwrap(window.postloom.sends.cancelSchedule({ id })));
+}
+
+export function useSetCarryOn() {
+  return useScheduleChange((input: { id: string; carryOn: boolean }) =>
+    unwrap(window.postloom.sends.setCarryOn(input)),
+  );
+}
+
+/** Why a send on hold was held, worked out afresh each time it is asked. */
+export function useHeldBecause(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['sends', id, 'held'] as const,
+    queryFn: () => unwrap(window.postloom.sends.heldBecause({ id })),
+    enabled,
+    staleTime: 0,
   });
 }
 
@@ -482,6 +595,7 @@ export function useSendAction(action: SendAction) {
     mutationFn: (id: string) => unwrap(window.postloom.sends[action]({ id })),
     onSuccess: (send: SendSummary) => {
       client.setQueryData(sendKey(send.id), send);
+      void client.invalidateQueries({ queryKey: ['sends'], exact: true });
       void client.invalidateQueries({ queryKey: ['sends', send.id, 'problems'] });
     },
   });
@@ -548,5 +662,78 @@ export function useClearHistory() {
   return useMutation({
     mutationFn: () => unwrap(window.postloom.data.clearHistory()),
     onSuccess: () => client.invalidateQueries({ queryKey: ['sends'] }),
+  });
+}
+
+// -------------------------------------------------------- "Do not email" list
+
+/** Entries of the "Do not email" list shown on one page. */
+export const DO_NOT_EMAIL_PAGE_SIZE = 50;
+
+/** One page of the "Do not email" list (newest first), matching the search. */
+export function useDoNotEmailList(search: string, page: number) {
+  return useQuery({
+    queryKey: ['doNotEmail', 'list', search, page] as const,
+    queryFn: () =>
+      unwrap(
+        window.postloom.doNotEmail.list({
+          search,
+          offset: (page - 1) * DO_NOT_EMAIL_PAGE_SIZE,
+          limit: DO_NOT_EMAIL_PAGE_SIZE,
+        }),
+      ),
+    // Keep the rows on screen while the next page or search loads.
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** How many addresses are on the "Do not email" list. */
+export function useDoNotEmailCount() {
+  return useQuery({
+    queryKey: ['doNotEmail', 'count'] as const,
+    queryFn: async () =>
+      (await unwrap(window.postloom.doNotEmail.list({ search: '', offset: 0, limit: 1 }))).total,
+  });
+}
+
+/** After the list changes: the list itself, and every send's "on the list" marks. */
+function useDoNotEmailChanged() {
+  const client = useQueryClient();
+  return () =>
+    Promise.all([
+      client.invalidateQueries({ queryKey: ['doNotEmail'] }),
+      client.invalidateQueries({
+        predicate: ({ queryKey }) =>
+          queryKey[0] === 'sends' && (queryKey[2] === 'problems' || queryKey[2] === 'people'),
+      }),
+    ]);
+}
+
+/** Adds the addresses in the text (one or many) to the "Do not email" list. */
+export function useAddDoNotEmail() {
+  const changed = useDoNotEmailChanged();
+  return useMutation({
+    mutationFn: (input: { text: string; reason?: string }) =>
+      unwrap(window.postloom.doNotEmail.add(input)),
+    onSuccess: changed,
+  });
+}
+
+/** Takes an address off the "Do not email" list. */
+export function useRemoveDoNotEmail() {
+  const changed = useDoNotEmailChanged();
+  return useMutation({
+    mutationFn: (email: string) => unwrap(window.postloom.doNotEmail.remove({ email })),
+    onSuccess: changed,
+  });
+}
+
+/** People in a send whose address holds the typed text. */
+export function useSendPeople(id: string, search: string) {
+  return useQuery({
+    queryKey: ['sends', id, 'people', search] as const,
+    queryFn: () => unwrap(window.postloom.sends.findPeople({ id, search })),
+    enabled: search.length > 0,
+    placeholderData: keepPreviousData,
   });
 }

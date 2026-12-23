@@ -129,4 +129,29 @@ describe('SettingsPage', () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Check now' })).not.toBeInTheDocument();
   });
+
+  it('says how many are on the "Do not email" list, and opens it', async () => {
+    const api = mockApi({
+      doNotEmail: {
+        list: vi.fn(() => ok({ entries: [], matching: 1204, total: 1204 })),
+      },
+    });
+    renderWithProviders(<SettingsPage />);
+    expect(
+      await screen.findByRole('heading', { level: 2, name: '“Do not email” list' }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText('1,204 addresses are on the list.')).toBeInTheDocument();
+    // Only the number is asked for, never the list itself.
+    expect(api.doNotEmail.list).toHaveBeenCalledWith({ search: '', offset: 0, limit: 1 });
+    expect(screen.getByRole('link', { name: 'Open the list' })).toHaveAttribute(
+      'href',
+      '/settings/do-not-email',
+    );
+  });
+
+  it('says when nobody is on the "Do not email" list', async () => {
+    mockApi();
+    renderWithProviders(<SettingsPage />);
+    expect(await screen.findByText('Nobody is on the list.')).toBeInTheDocument();
+  });
 });

@@ -1,4 +1,9 @@
-import { isPlausibleEmail, type AppErrorShape } from '@postloom/core';
+import {
+  isPlausibleEmail,
+  PROVIDER_IDS,
+  type AppErrorShape,
+  type ProviderId,
+} from '@postloom/core';
 import {
   assetIdSchema,
   EMAIL_FONTS,
@@ -68,6 +73,21 @@ export const DEFAULT_PREFERENCES: Preferences = {
   dailyLimit: 450,
   checkForUpdates: true,
 };
+
+/**
+ * "Open Postloom when I sign in to this computer", as the computer has it now:
+ * - `switch`: Postloom can switch it; `needsApproval` when macOS wants the
+ *   person to allow it in System Settings first.
+ * - `windowsSettings`: a Microsoft Store install, where only the person can
+ *   switch it, in Windows Settings, and Postloom can't see the answer.
+ * - `unavailable`: not offered (running from source).
+ */
+export const signInStartSchema = z.discriminatedUnion('how', [
+  z.object({ how: z.literal('switch'), on: z.boolean(), needsApproval: z.boolean() }),
+  z.object({ how: z.literal('windowsSettings') }),
+  z.object({ how: z.literal('unavailable') }),
+]);
+export type SignInStart = z.infer<typeof signInStartSchema>;
 
 // ------------------------------------------------------------------ Templates
 
@@ -151,7 +171,8 @@ const connectionSchema = z.object({
  */
 const passwordSchema = z.string().min(1).max(256);
 
-export const providerIdSchema = z.enum(['gmail', 'outlook', 'yahoo', 'zoho', 'icloud', 'other']);
+/** Every provider the app has settings for; the list itself lives in `@postloom/core`. */
+export const providerIdSchema = z.enum(PROVIDER_IDS as [ProviderId, ...ProviderId[]]);
 
 /** How an account signs in: a password, or Google's or Microsoft's own sign-in. */
 export const accountAuthSchema = z.enum(['password', 'google', 'microsoft']);
@@ -161,6 +182,11 @@ export const emailAccountSchema = connectionSchema.extend({
   id: idSchema,
   name: z.string(),
   provider: providerIdSchema,
+  /**
+   * The address this account sends from. Accounts saved before it was kept
+   * apart show their sign-in name here, which is not always an address.
+   */
+  address: z.string(),
   auth: accountAuthSchema,
   hasPassword: z.boolean(),
   dailyLimit: z.number().int().nullable(),
@@ -169,17 +195,38 @@ export const emailAccountSchema = connectionSchema.extend({
   lastTestOk: z.boolean().nullable(),
   /** How many senders send through this account ("Used by 2 senders"). */
   senderCount: z.number().int(),
+  /** Whether the person confirmed this account's own daily limit above the provider's figure. */
+  limitAboveProviderConfirmed: z.boolean(),
 });
 
 export const createAccountInputSchema = connectionSchema.extend({
   name: z.string().trim().min(1).max(80),
   provider: providerIdSchema,
+  /** The address emails come from; the sign-in name (`username`) may be something else. */
+  address: emailSchema,
   password: passwordSchema,
   dailyLimit: z.number().int().min(1).max(100_000).nullable().optional(),
   delayMs: z.number().int().min(0).max(60_000).nullable().optional(),
 });
 
-export const updateAccountInputSchema = createAccountInputSchema.partial().extend({ id: idSchema });
+/**
+ * Editing an account. Only what is given changes. The provider can't change:
+ * connect a new account for that.
+ */
+export const updateAccountInputSchema = createAccountInputSchema
+  .omit({ provider: true })
+  .partial()
+  .extend({
+    id: idSchema,
+    /**
+     * The person agreed, after being shown the provider's figure, that this
+     * account may send more than it. A daily limit above that figure is
+     * refused without it (ADR 0011).
+     */
+    confirmLimitAboveProvider: z.boolean().optional(),
+    /** With a new address: also move the senders that send from the old one. */
+    updateSenderAddresses: z.boolean().optional(),
+  });
 
 export const testConnectionInputSchema = connectionSchema.extend({ password: passwordSchema });
 
@@ -295,6 +342,7 @@ export const recipientProblemSchema = z.object({
     'emptyDetail',
     'duplicate',
     'doNotEmail',
+    'doNotEmailSome',
     'disabled',
     'largeSend',
     'attachmentMissing',
@@ -305,6 +353,10 @@ export const recipientProblemSchema = z.object({
   severity: z.enum(['mustFix', 'worthALook', 'info']),
   rows: z.array(z.number().int()),
   values: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
+  /** For `doNotEmailSome`: the addresses on the "Do not email" list taken off each row's email. */
+  leftOff: z
+    .array(z.object({ rowNo: z.number().int(), addresses: z.array(z.string()) }))
+    .optional(),
 });
 
 export const listCheckSchema = z.object({
@@ -344,9 +396,86 @@ export const pauseReasonSchema = z.enum([
   'connection',
   'interrupted',
   'sleep',
+  // The email provider refused in a way that would stop every email.
+  'providerLimit',
+  'smtpOff',
+  'signInBlocked',
+  'senderRefused',
+  'sandbox',
+  'accountBlocked',
+  'ownMailboxFull',
+  'refused',
+  // A scheduled send found its sender or its files changed, and waits to be looked at.
+  'changed',
 ]);
 
 const countSchema = z.number().int().min(0);
+
+// ---------------------------------------------------------- Scheduled sends
+
+/** A date and time as read off a clock on the wall (`month` is 1-12). */
+export const localDateTimeSchema = z.object({
+  year: z.number().int().min(1970).max(9999),
+  month: z.number().int().min(1).max(12),
+  day: z.number().int().min(1).max(31),
+  hour: z.number().int().min(0).max(23),
+  minute: z.number().int().min(0).max(59),
+});
+
+/** When a send should start by itself: a clock time, in a time zone (the computer's when left out). */
+export const scheduleChoiceSchema = z.object({
+  local: localDateTimeSchema,
+  /** An IANA time zone name, e.g. `Asia/Kolkata`. */
+  zone: z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(/^[A-Za-z0-9_+\-/]+$/)
+    .optional(),
+});
+
+/** What the "Send later" picker starts with. */
+export const scheduleOptionsSchema = z.object({
+  /** The computer's time zone. */
+  zone: z.string(),
+  /** A time to offer first: tomorrow at 9:00. */
+  suggested: localDateTimeSchema,
+  /** The first and last day that can be picked (`YYYY-MM-DD`, on the computer's clock). */
+  firstDay: z.string(),
+  lastDay: z.string(),
+});
+
+/** What a picked time comes to, shown before anything is saved. */
+export const scheduleTimePreviewSchema = z.object({
+  /** Why this time can't be used, if it can't. */
+  problem: z.enum(['invalid', 'past', 'tooFar']).nullable(),
+  /** The moment (ISO, UTC), when the time is real. */
+  scheduledFor: z.string().nullable(),
+  /** What the clock in that zone shows then. */
+  local: localDateTimeSchema.nullable(),
+  zone: z.string(),
+  /**
+   * `skipped`: the clocks go forward over the time picked, so the next real
+   * minute is used. `repeated`: the clocks go back and the time happens
+   * twice; the first is used.
+   */
+  adjusted: z.enum(['none', 'skipped', 'repeated']),
+});
+
+/** Why a scheduled send is on hold. */
+export const holdReasonsSchema = z.object({
+  /** The sender's From address changed, or the sender now uses another Email Account. */
+  senderChanged: z.boolean(),
+  /** People whose files to attach are missing, private or too big, by spreadsheet row. */
+  attachments: z
+    .array(
+      z.object({
+        rowNo: z.number().int(),
+        problem: z.enum(['attachmentMissing', 'attachmentBlocked', 'attachmentTooBig']),
+      }),
+    )
+    .max(25_000),
+});
 
 export const sendSummarySchema = z.object({
   id: idSchema,
@@ -373,6 +502,20 @@ export const sendSummarySchema = z.object({
   createdAt: z.string(),
   startedAt: z.string().nullable(),
   finishedAt: z.string().nullable(),
+  /**
+   * Where a send that starts by itself stands, or null for any other send.
+   * `scheduled`: set to start later. `carryingOn`: reached the daily limit
+   * and starts again by itself. `missed`: its time passed without it
+   * starting, and it waits for an answer. `onHold`: it found something
+   * changed when it was about to start, and waits to be looked at.
+   */
+  schedule: z.enum(['scheduled', 'carryingOn', 'missed', 'onHold']).nullable(),
+  /** When it starts by itself next (ISO, UTC); kept on a missed send to say when it was due. */
+  scheduledFor: z.string().nullable(),
+  /** The time zone that time was picked in. */
+  scheduledZone: z.string().nullable(),
+  /** Whether the person chose, for this send, that it carries on by itself after the daily limit. */
+  carryOn: z.boolean(),
 });
 
 export const sendProblemSchema = z.object({
@@ -381,6 +524,64 @@ export const sendProblemSchema = z.object({
   status: z.enum(['failed', 'uncertain', 'skipped']),
   /** A short reason code, shown in plain words (e.g. `rejected:550`). */
   errorCode: z.string().nullable(),
+  /** The row's addresses that could go on the "Do not email" list. */
+  addresses: z.array(z.string()).optional(),
+  /** True when every one of them is on it already. */
+  onDoNotEmailList: z.boolean().optional(),
+});
+
+// ---------------------------------------------------------- "Do not email" list
+
+/** Most text accepted when adding addresses in one go (about 3,000 addresses). */
+export const MAX_DO_NOT_EMAIL_TEXT = 100_000;
+export const MAX_DO_NOT_EMAIL_REASON = 200;
+/** Most entries of the list sent to the screen at a time. */
+export const MAX_DO_NOT_EMAIL_PAGE = 100;
+/** Most "not an address" pieces sent back after adding (the count is always exact). */
+export const MAX_NOT_VALID_SHOWN = 20;
+/** Most people shown when looking for someone in a send. */
+export const MAX_PEOPLE_FOUND = 20;
+
+export const doNotEmailEntrySchema = z.object({
+  email: z.string(),
+  /** Why, in the person's own words; may be empty. */
+  reason: z.string(),
+  addedAt: z.string(),
+});
+
+export const doNotEmailPageSchema = z.object({
+  entries: z.array(doNotEmailEntrySchema).max(MAX_DO_NOT_EMAIL_PAGE),
+  /** How many entries match the search (all of them when there is none). */
+  matching: z.number().int().min(0),
+  /** How many addresses are on the list altogether. */
+  total: z.number().int().min(0),
+});
+
+export const addDoNotEmailInputSchema = z.object({
+  /** One address or many, as typed or pasted. */
+  text: z.string().min(1).max(MAX_DO_NOT_EMAIL_TEXT),
+  // One line of plain text: line breaks become spaces.
+  reason: z
+    .string()
+    .max(MAX_DO_NOT_EMAIL_REASON)
+    .transform((value) => value.replace(/\s+/g, ' ').trim())
+    .optional(),
+});
+
+export const addDoNotEmailResultSchema = z.object({
+  added: z.number().int().min(0),
+  alreadyThere: z.number().int().min(0),
+  notValid: z.number().int().min(0),
+  /** The first few pieces that weren't addresses, as typed (shortened). */
+  notValidShown: z.array(z.string().max(100)).max(MAX_NOT_VALID_SHOWN),
+});
+
+export const sendPersonSchema = z.object({
+  rowNo: z.number().int(),
+  to: z.string(),
+  status: z.enum(['pending', 'sending', 'sent', 'failed', 'skipped', 'uncertain']),
+  addresses: z.array(z.string()),
+  onDoNotEmailList: z.boolean(),
 });
 
 export const backupSchema = z.object({
@@ -480,7 +681,33 @@ export const ipcContract = {
   /** Checks everyone before sending (and remembers the column choices). */
   'recipients:check': { input: checkListInputSchema, output: listCheckSchema },
   /** Starts sending to everyone who passed the check. */
-  'sends:start': { input: checkListInputSchema, output: sendSummarySchema },
+  'sends:start': {
+    input: checkListInputSchema.extend({
+      /** Carry on by itself the next day after the daily limit; never assumed. */
+      carryOn: z.boolean().optional(),
+    }),
+    output: sendSummarySchema,
+  },
+  /** Makes a send that starts by itself at the time picked ("Send later"). */
+  'sends:schedule': {
+    input: checkListInputSchema.extend({ when: scheduleChoiceSchema, carryOn: z.boolean() }),
+    output: sendSummarySchema,
+  },
+  /** The computer's time zone and a first time to offer in the picker. */
+  'sends:scheduleOptions': { input: z.undefined(), output: scheduleOptionsSchema },
+  /** What a picked time comes to (and whether it can be used), before saving. */
+  'sends:previewTime': { input: scheduleChoiceSchema, output: scheduleTimePreviewSchema },
+  /** "Change the time", and "Pick a new time" for a missed send. */
+  'sends:changeTime': {
+    input: byId.extend({ when: scheduleChoiceSchema }),
+    output: sendSummarySchema,
+  },
+  /** Takes the time away: a send that never started is stopped; one paused at the limit stays paused. */
+  'sends:cancelSchedule': { input: byId, output: sendSummarySchema },
+  /** Whether this send carries on by itself after the daily limit. */
+  'sends:setCarryOn': { input: byId.extend({ carryOn: z.boolean() }), output: sendSummarySchema },
+  /** Why a send on hold was held, worked out afresh. */
+  'sends:heldBecause': { input: byId, output: holdReasonsSchema },
   'sends:get': { input: byId, output: sendSummarySchema },
   /** Recent sends, newest first. */
   'sends:list': { input: z.undefined(), output: z.array(sendSummarySchema) },
@@ -503,6 +730,24 @@ export const ipcContract = {
   },
   /** People not emailed, and why (failed, uncertain, left out). */
   'sends:problems': { input: byId, output: z.array(sendProblemSchema) },
+  /** People in a send whose address holds the typed text (to stop emailing one of them). */
+  'sends:findPeople': {
+    input: byId.extend({ search: z.string().trim().min(1).max(100) }),
+    output: z.array(sendPersonSchema).max(MAX_PEOPLE_FOUND),
+  },
+  /** The "Do not email" list, a page at a time, newest first. */
+  'suppression:list': {
+    input: z.object({
+      search: z.string().max(100),
+      offset: z.number().int().min(0).max(10_000_000),
+      limit: z.number().int().min(1).max(MAX_DO_NOT_EMAIL_PAGE),
+    }),
+    output: doNotEmailPageSchema,
+  },
+  /** Adds the addresses found in the text; says how many were new, there already, or not addresses. */
+  'suppression:add': { input: addDoNotEmailInputSchema, output: addDoNotEmailResultSchema },
+  /** Takes one address off the list, so the person can be emailed again. */
+  'suppression:remove': { input: z.object({ email: z.string().min(1).max(254) }), output: ok },
   /** One person's addresses and details, for the preview. */
   'recipients:row': {
     input: listChoicesSchema.extend({ rowNo: z.number().int().min(1) }),
@@ -538,6 +783,12 @@ export const ipcContract = {
   },
   /** Opens the download page of a newer version in the browser (nothing is downloaded). */
   'app:openDownloadPage': { input: z.undefined(), output: ok },
+  /** Whether Postloom opens when the person signs in to the computer (asked afresh each time). */
+  'app:signInStart': { input: z.undefined(), output: signInStartSchema },
+  /** Switches opening at sign-in on or off; only ever on the person's own choice. */
+  'app:setSignInStart': { input: z.object({ on: z.boolean() }), output: signInStartSchema },
+  /** Opens the computer's own settings page for programs that start at sign-in. */
+  'app:openStartupSettings': { input: z.undefined(), output: ok },
   /** Backups of Postloom's data, newest first. */
   'data:backups': { input: z.undefined(), output: z.array(backupSchema) },
   'data:backupNow': { input: z.undefined(), output: backupSchema },
@@ -606,7 +857,16 @@ export type RecipientProblemInfo = z.infer<typeof recipientProblemSchema>;
 export type ListCheck = z.infer<typeof listCheckSchema>;
 export type CheckListInput = z.infer<typeof checkListInputSchema>;
 export type SendSummary = z.infer<typeof sendSummarySchema>;
+export type LocalDateTimeInfo = z.infer<typeof localDateTimeSchema>;
+export type ScheduleChoice = z.infer<typeof scheduleChoiceSchema>;
+export type ScheduleOptions = z.infer<typeof scheduleOptionsSchema>;
+export type ScheduleTimePreview = z.infer<typeof scheduleTimePreviewSchema>;
+export type HoldReasonsInfo = z.infer<typeof holdReasonsSchema>;
 export type SendProblem = z.infer<typeof sendProblemSchema>;
+export type SendPerson = z.infer<typeof sendPersonSchema>;
+export type DoNotEmailEntry = z.infer<typeof doNotEmailEntrySchema>;
+export type DoNotEmailPage = z.infer<typeof doNotEmailPageSchema>;
+export type AddDoNotEmailResult = z.infer<typeof addDoNotEmailResultSchema>;
 export type PauseReasonInfo = z.infer<typeof pauseReasonSchema>;
 export type BackupEntry = z.infer<typeof backupSchema>;
 export type Brand = z.infer<typeof brandSchema>;
@@ -626,6 +886,9 @@ export interface PostloomApi {
     exportDiagnostics: Call<'app:exportDiagnostics'>;
     updateStatus: Call<'app:updateStatus'>;
     openDownloadPage: Call<'app:openDownloadPage'>;
+    signInStart: Call<'app:signInStart'>;
+    setSignInStart: Call<'app:setSignInStart'>;
+    openStartupSettings: Call<'app:openStartupSettings'>;
   };
   accounts: {
     list: Call<'accounts:list'>;
@@ -655,6 +918,13 @@ export interface PostloomApi {
   };
   sends: {
     start: Call<'sends:start'>;
+    schedule: Call<'sends:schedule'>;
+    scheduleOptions: Call<'sends:scheduleOptions'>;
+    previewTime: Call<'sends:previewTime'>;
+    changeTime: Call<'sends:changeTime'>;
+    cancelSchedule: Call<'sends:cancelSchedule'>;
+    setCarryOn: Call<'sends:setCarryOn'>;
+    heldBecause: Call<'sends:heldBecause'>;
     get: Call<'sends:get'>;
     list: Call<'sends:list'>;
     pause: Call<'sends:pause'>;
@@ -664,6 +934,13 @@ export interface PostloomApi {
     resolveUncertain: Call<'sends:resolveUncertain'>;
     problems: Call<'sends:problems'>;
     exportReport: Call<'sends:exportReport'>;
+    findPeople: Call<'sends:findPeople'>;
+  };
+  /** The "Do not email" list. */
+  doNotEmail: {
+    list: Call<'suppression:list'>;
+    add: Call<'suppression:add'>;
+    remove: Call<'suppression:remove'>;
   };
   data: {
     backups: Call<'data:backups'>;

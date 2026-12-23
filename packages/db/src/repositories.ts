@@ -13,7 +13,7 @@ import {
   type Template,
   type TemplateVersion,
 } from '@postloom/core';
-import type { Kysely, Selectable } from 'kysely';
+import { sql, type Kysely, type Selectable } from 'kysely';
 import { createHash, randomUUID } from 'node:crypto';
 import type {
   BrandKitsTable,
@@ -28,6 +28,9 @@ import { createSendRepository } from './sends';
 /** Template versions kept per template (PLAN.md §7.1). */
 export const MAX_TEMPLATE_VERSIONS = 50;
 
+/** Addresses written or looked up per statement (SQLite limits bound values). */
+const SUPPRESSION_BATCH = 200;
+
 export interface RepositoryOptions {
   now?: () => Date;
   newId?: () => Id;
@@ -37,8 +40,12 @@ type Timestamps = 'id' | 'createdAt' | 'updatedAt';
 
 export type NewEmailAccount = Omit<
   EmailAccount,
-  Timestamps | 'hasSecret' | 'lastTestedAt' | 'lastTestOk' | 'auth'
-> & { auth?: EmailAccount['auth'] };
+  Timestamps | 'hasSecret' | 'lastTestedAt' | 'lastTestOk' | 'auth' | 'address'
+> & {
+  auth?: EmailAccount['auth'];
+  /** Left out when the account sends from its sign-in name. */
+  address?: string;
+};
 export type EmailAccountChanges = Partial<NewEmailAccount>;
 export type NewSenderProfile = Omit<SenderProfile, Timestamps>;
 export type SenderProfileChanges = Partial<NewSenderProfile>;
@@ -143,6 +150,7 @@ export function createRepositories(db: Kysely<Database>, options: RepositoryOpti
           port: input.port,
           security: input.security,
           username: input.username,
+          address: input.address ?? null,
           secret_ciphertext: null,
           daily_limit: input.dailyLimit,
           delay_ms: input.delayMs,
@@ -165,6 +173,7 @@ export function createRepositories(db: Kysely<Database>, options: RepositoryOpti
           ...(changes.port !== undefined && { port: changes.port }),
           ...(changes.security !== undefined && { security: changes.security }),
           ...(changes.username !== undefined && { username: changes.username }),
+          ...(changes.address !== undefined && { address: changes.address }),
           ...(changes.dailyLimit !== undefined && { daily_limit: changes.dailyLimit }),
           ...(changes.delayMs !== undefined && { delay_ms: changes.delayMs }),
           updated_at: now(),
@@ -618,6 +627,84 @@ export function createRepositories(db: Kysely<Database>, options: RepositoryOpti
       const rows = await db.selectFrom('suppression_list').selectAll().orderBy('email').execute();
       return rows.map((r) => ({ email: r.email, reason: r.reason, addedAt: r.added_at }));
     },
+    /** Adds many addresses in one go; returns how many were new. */
+    async addMany(emails: string[], reason: string): Promise<number> {
+      const unique = [...new Set(emails.map(normaliseEmail))];
+      const at = now();
+      let added = 0;
+      await db.transaction().execute(async (trx) => {
+        for (let start = 0; start < unique.length; start += SUPPRESSION_BATCH) {
+          const result = await trx
+            .insertInto('suppression_list')
+            .values(
+              unique
+                .slice(start, start + SUPPRESSION_BATCH)
+                .map((email) => ({ email, reason, added_at: at })),
+            )
+            .onConflict((oc) => oc.column('email').doNothing())
+            .executeTakeFirst();
+          added += Number(result.numInsertedOrUpdatedRows ?? 0n);
+        }
+      });
+      return added;
+    },
+    /** The given addresses that are on the list (lower-cased). */
+    async among(emails: string[]): Promise<Set<string>> {
+      const unique = [...new Set(emails.map(normaliseEmail))];
+      const found = new Set<string>();
+      for (let start = 0; start < unique.length; start += SUPPRESSION_BATCH) {
+        const rows = await db
+          .selectFrom('suppression_list')
+          .select('email')
+          .where('email', 'in', unique.slice(start, start + SUPPRESSION_BATCH))
+          .execute();
+        for (const row of rows) found.add(row.email);
+      }
+      return found;
+    },
+    async count(): Promise<number> {
+      const row = await db
+        .selectFrom('suppression_list')
+        .select((eb) => eb.fn.countAll<number | bigint>().as('n'))
+        .executeTakeFirstOrThrow();
+      return Number(row.n);
+    },
+    /**
+     * One page of the list, newest first. `search` matches part of an address
+     * or of a reason, whatever the capitals.
+     */
+    async page(options: {
+      search?: string | undefined;
+      limit: number;
+      offset: number;
+    }): Promise<{ entries: SuppressionEntry[]; matching: number }> {
+      const search = (options.search ?? '').trim().toLowerCase();
+      // % and _ mean "anything" to LIKE; typed ones must match themselves.
+      const pattern = `%${search.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+      let query = db.selectFrom('suppression_list');
+      if (search) {
+        query = query.where((eb) =>
+          eb.or([
+            sql<boolean>`email LIKE ${pattern} ESCAPE '\\'`,
+            sql<boolean>`lower(reason) LIKE ${pattern} ESCAPE '\\'`,
+          ]),
+        );
+      }
+      const total = await query
+        .select((eb) => eb.fn.countAll<number | bigint>().as('n'))
+        .executeTakeFirstOrThrow();
+      const rows = await query
+        .selectAll()
+        .orderBy('added_at', 'desc')
+        .orderBy('email')
+        .limit(options.limit)
+        .offset(options.offset)
+        .execute();
+      return {
+        entries: rows.map((r) => ({ email: r.email, reason: r.reason, addedAt: r.added_at })),
+        matching: Number(total.n),
+      };
+    },
   };
 
   const sends = createSendRepository(db, now, newId);
@@ -646,6 +733,8 @@ function toAccount(row: Selectable<EmailAccountsTable>): EmailAccount {
     port: row.port,
     security: row.security as ConnectionSecurity,
     username: row.username,
+    // Accounts from before the address was kept send from their sign-in name.
+    address: row.address || row.username,
     auth: (row.auth || 'password') as AccountAuth,
     hasSecret: row.secret_ciphertext !== null && row.secret_ciphertext.byteLength > 0,
     dailyLimit: row.daily_limit,

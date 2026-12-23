@@ -13,6 +13,9 @@ const api: PostloomApi = {
     exportDiagnostics: () => invoke('app:exportDiagnostics'),
     updateStatus: (input) => invoke('app:updateStatus', input),
     openDownloadPage: () => invoke('app:openDownloadPage'),
+    signInStart: () => invoke('app:signInStart'),
+    setSignInStart: (input) => invoke('app:setSignInStart', input),
+    openStartupSettings: () => invoke('app:openStartupSettings'),
   },
   settings: {
     get: () => invoke('settings:get'),
@@ -46,6 +49,13 @@ const api: PostloomApi = {
   },
   sends: {
     start: (input) => invoke('sends:start', input),
+    schedule: (input) => invoke('sends:schedule', input),
+    scheduleOptions: () => invoke('sends:scheduleOptions'),
+    previewTime: (input) => invoke('sends:previewTime', input),
+    changeTime: (input) => invoke('sends:changeTime', input),
+    cancelSchedule: (input) => invoke('sends:cancelSchedule', input),
+    setCarryOn: (input) => invoke('sends:setCarryOn', input),
+    heldBecause: (input) => invoke('sends:heldBecause', input),
     get: (input) => invoke('sends:get', input),
     list: () => invoke('sends:list'),
     pause: (input) => invoke('sends:pause', input),
@@ -55,6 +65,12 @@ const api: PostloomApi = {
     resolveUncertain: (input) => invoke('sends:resolveUncertain', input),
     problems: (input) => invoke('sends:problems', input),
     exportReport: (input) => invoke('sends:exportReport', input),
+    findPeople: (input) => invoke('sends:findPeople', input),
+  },
+  doNotEmail: {
+    list: (input) => invoke('suppression:list', input),
+    add: (input) => invoke('suppression:add', input),
+    remove: (input) => invoke('suppression:remove', input),
   },
   data: {
     backups: () => invoke('data:backups'),

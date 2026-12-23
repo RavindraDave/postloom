@@ -11,8 +11,10 @@ import { collectFields, writeDocumentSchema, type WriteDocument } from '@postloo
 import { compileMjml, openMailer, sendEmail } from '@postloom/email';
 import { createAccountHandlers, type AccountDeps } from './accounts';
 import { createAssetHandlers, type AssetDeps } from './assets';
+import { utcDay } from '@postloom/sending';
 import { applyHistoryRetention, createDataHandlers, type DataStore } from './data';
 import { buildDiagnostics } from './diagnostics';
+import { assertNotOnDoNotEmailList, createDoNotEmailHandlers } from './do-not-email';
 import { importDocumentFile } from './document-import';
 import { readDocument } from './documents';
 import { loadPreferences as loadSavedPreferences, PREFERENCES_KEY } from './preferences';
@@ -25,10 +27,11 @@ import {
   type RunnerEvents,
   type SendRunner,
 } from './send-runner';
-import { createSendService, type SendService } from './sends';
+import { createSendService, type SendClock, type SendService } from './sends';
 import { createTemplateTestHandler } from './template-test';
 import type { IpcHandlers } from './ipc-router';
 import type { UpdateChecker } from './updates';
+import { noSignInStart, type SignInStartControl } from './sign-in-start';
 
 const WRITE_DOCUMENT_VERSION = 1;
 
@@ -52,11 +55,15 @@ export interface HandlerDeps extends Omit<AccountDeps, 'repos'>, Partial<Omit<As
   openMailer?: typeof openMailer;
   /** Shows a notification from the computer. */
   notify?: (title: string, body: string) => void;
+  /** The clock and connection scheduled sends go by (the computer's own unless a test sets them). */
+  clock?: Partial<SendClock>;
   saveFile?: (suggestedName: string, csv: string) => Promise<string | null>;
   /** Backups and the data folder (tests fake it). */
   dataStore?: DataStore;
   /** Looks for a newer version on the download page (none in tests). */
   updates?: UpdateChecker;
+  /** Opening at sign-in, as this computer does it (not offered in tests). */
+  signInStart?: SignInStartControl;
 }
 
 /** Without an update checker (tests), nothing is ever reported. */
@@ -99,9 +106,11 @@ export function createMainServices({
   createSendRunner,
   openMailer: mailerFor = openMailer,
   notify,
+  clock,
   saveFile,
   dataStore = noDataStore,
   updates = noUpdates,
+  signInStart = noSignInStart,
   oauthClients = {},
   ...rest
 }: HandlerDeps): { handlers: IpcHandlers; sends: SendService } {
@@ -109,6 +118,7 @@ export function createMainServices({
   const accountDeps = { ...rest, tokens };
   const renewAccessToken: RenewForAccount = async (accountId, renew) =>
     tokens.accessToken(await repos.accounts.get(accountId), renew);
+  const clockNow = clock?.now;
   const lists = createListService({ repos, pickSpreadsheetFile, ...(todayUtc && { todayUtc }) });
   const sends = createSendService({
     repos,
@@ -120,15 +130,36 @@ export function createMainServices({
     createRunner: (events) =>
       createSendRunner
         ? createSendRunner(events, renewAccessToken)
-        : createInProcessRunner({ repos, openMailer: mailerFor, renewAccessToken }, events),
+        : createInProcessRunner(
+            {
+              repos,
+              openMailer: mailerFor,
+              renewAccessToken,
+              // The daily count follows the same clock as the schedules.
+              ...(clockNow && { today: () => utcDay(new Date(clockNow())) }),
+            },
+            events,
+          ),
     ...(notify && { notify }),
     ...(saveFile && { saveFile }),
+    clock,
   });
 
   const loadPreferences = () => loadSavedPreferences(repos);
 
+  const accounts = createAccountHandlers({ repos, ...accountDeps });
+
   const handlers: IpcHandlers = {
-    ...createAccountHandlers({ repos, ...accountDeps }),
+    ...accounts,
+    // A test email is still an email: never to someone on the "Do not email" list.
+    'accounts:sendTestEmail': async (input) => {
+      await assertNotOnDoNotEmailList(
+        repos,
+        input.to ?? (await repos.accounts.get(input.id)).address,
+      );
+      return accounts['accounts:sendTestEmail'](input);
+    },
+    ...createDoNotEmailHandlers({ repos }),
     ...createAssetHandlers({
       repos,
       codec: codec ?? noPicker.codec,
@@ -173,6 +204,13 @@ export function createMainServices({
     'app:updateStatus': ({ check }) => (check ? updates.check() : updates.status()),
     'app:openDownloadPage': async () => {
       await updates.openDownloadPage();
+      return { ok: true as const };
+    },
+
+    'app:signInStart': () => signInStart.state(),
+    'app:setSignInStart': ({ on }) => signInStart.set(on),
+    'app:openStartupSettings': async () => {
+      await signInStart.openSystemSettings();
       return { ok: true as const };
     },
 

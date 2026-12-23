@@ -1,5 +1,6 @@
 import type { PauseReason, RecipientCounts, SendRecipient } from '@postloom/db';
 import { BuildError } from './attachments';
+import { applyDoNotEmail, type EmailAddresses, type EmailRefusal } from '@postloom/core';
 import {
   classifyFailure,
   type OutgoingEmail,
@@ -15,6 +16,10 @@ export interface EngineStore {
   markFailed(recipientId: string, errorCode: string): Promise<unknown>;
   markUncertain(recipientId: string, errorCode: string): Promise<unknown>;
   release(recipientId: string): Promise<unknown>;
+  /** Leaves a person out; nothing was sent to them. */
+  skip(recipientId: string, errorCode: string): Promise<unknown>;
+  /** The given addresses that are on the "Do not email" list now (lower-cased). */
+  doNotEmail(addresses: string[]): Promise<Set<string>>;
   setStatus(
     status: 'sending' | 'paused' | 'stopped' | 'finished',
     reason?: PauseReason,
@@ -59,7 +64,47 @@ export interface EngineOptions {
 }
 
 export const RETRY_DELAYS_MS = [5_000, 30_000];
+/** Why a person was left out: every "To" address is on the "Do not email" list. */
+export const DO_NOT_EMAIL = 'doNotEmail';
+
+/**
+ * The addresses still allowed, or null when no "To" address is left. Looked
+ * up in the database each time, never remembered. The rule itself is
+ * `applyDoNotEmail`, the same one the Check step uses before sending.
+ */
+async function withoutDoNotEmail(
+  store: EngineStore,
+  addresses: EmailAddresses,
+): Promise<{ to: string[]; cc: string[]; bcc: string[] } | null> {
+  const { to, cc = [], bcc = [] } = addresses;
+  return applyDoNotEmail(addresses, await store.doNotEmail([...to, ...cc, ...bcc])).send;
+}
 export const CIRCUIT_AFTER = 3;
+
+/**
+ * Why the send waits when the provider refuses in a way that would stop
+ * every email. (An app password is asked for under `auth`; refusals about
+ * one person never pause by themselves.)
+ */
+const PAUSE_FOR: Partial<Record<EmailRefusal, PauseReason>> = {
+  providerLimit: 'providerLimit',
+  providerRate: 'providerLimit',
+  smtpOff: 'smtpOff',
+  signInBlocked: 'signInBlocked',
+  senderRefused: 'senderRefused',
+  sandbox: 'sandbox',
+  accountBlocked: 'accountBlocked',
+  ownMailboxFull: 'ownMailboxFull',
+};
+
+/**
+ * A sending service in test mode refuses by address: it may be the From
+ * address (everyone is refused) or just this person (the next may be fine),
+ * and its reply doesn't say which. So the send pauses, but this person is
+ * marked as failed rather than kept in the queue; otherwise one unconfirmed
+ * address would stop the send for good.
+ */
+const ABOUT_THE_PERSON_TOO = new Set<EmailRefusal>(['sandbox']);
 
 /**
  * Sends to everyone still pending, one at a time (PLAN.md §9). The rules
@@ -69,7 +114,17 @@ export const CIRCUIT_AFTER = 3;
  *   (it said "not now", or we couldn't connect at all);
  * - a connection lost part-way marks the person `uncertain`, never retried
  *   automatically;
+ * - a refusal for good (5xx) is never tried again by the engine. When it's
+ *   about the account rather than the person (the provider's own limit, a
+ *   From address it won't send from, ...) the send pauses with that person
+ *   still waiting, instead of failing everyone on the list one by one;
  * - Pause and Stop take effect between emails, never during one.
+ *
+ * And the rule that keeps a promise not to email someone: the "Do not email"
+ * list is read again just before each email (and each further try), so a
+ * person added while a send is paused, part-way, or before "Retry failed"
+ * gets nothing more. An address on the list is taken off the email; with no
+ * "To" address left, the person is left out.
  */
 export async function runSend(options: EngineOptions): Promise<Outcome> {
   const {
@@ -117,12 +172,11 @@ export async function runSend(options: EngineOptions): Promise<Outcome> {
   await progress(true);
   let sentBefore = false;
   let doubtfulInARow = 0;
+  let refusedInARow = 0;
 
   for (;;) {
     const early = await stopOrPause();
     if (early) return early;
-    if ((await store.sentToday()) >= options.dailyLimit) return pause('dailyLimit');
-
     const person = await store.nextPending();
     if (!person) {
       await store.setStatus('finished');
@@ -130,6 +184,8 @@ export async function runSend(options: EngineOptions): Promise<Outcome> {
       await progress(true);
       return { status: 'finished' };
     }
+    // Only with someone still to email: a list that exactly fills the day is finished, not paused.
+    if ((await store.sentToday()) >= options.dailyLimit) return pause('dailyLimit');
 
     // The gap between emails, so the provider doesn't see a burst.
     if (sentBefore && options.delayMs > 0) {
@@ -138,13 +194,20 @@ export async function runSend(options: EngineOptions): Promise<Outcome> {
       if (afterWait) return afterWait;
     }
 
+    const allowed = await withoutDoNotEmail(store, person);
+    if (!allowed) {
+      await store.skip(person.id, DO_NOT_EMAIL);
+      await progress();
+      continue;
+    }
+
     if (!(await store.claim(person.id))) continue;
-    current = { rowNo: person.rowNo, to: person.to.join(', ') };
+    current = { rowNo: person.rowNo, to: allowed.to.join(', ') };
     await progress();
 
     let email: OutgoingEmail;
     try {
-      email = await options.build(person);
+      email = await options.build({ ...person, ...allowed });
     } catch (error) {
       // An attachment gone missing (or similar) is that person's reason; anything else is the template.
       await store.markFailed(person.id, error instanceof BuildError ? error.code : 'template');
@@ -152,6 +215,19 @@ export async function runSend(options: EngineOptions): Promise<Outcome> {
     }
 
     for (let attempt = 1; ; attempt += 1) {
+      if (attempt > 1) {
+        // The wait before another try can be long: the list may have changed.
+        const still = await withoutDoNotEmail(store, {
+          to: email.to,
+          cc: email.cc,
+          bcc: email.bcc,
+        });
+        if (!still) {
+          await store.skip(person.id, DO_NOT_EMAIL);
+          break;
+        }
+        email = { ...email, ...still };
+      }
       const started = now();
       let result: SendResult | null = null;
       let failure: SendFailure | null = null;
@@ -168,15 +244,21 @@ export async function runSend(options: EngineOptions): Promise<Outcome> {
         sendTimeMs = Math.max(1, now() - started);
         sentBefore = true;
         doubtfulInARow = 0;
+        refusedInARow = 0;
         break;
       }
       if (failure) {
         if (failure.kind === 'rejected' || failure.kind === 'invalid') {
           await store.markFailed(
             person.id,
-            failure.kind === 'invalid' ? 'invalid' : `rejected:${failure.reason}`,
+            failure.kind === 'invalid'
+              ? 'invalid'
+              : `${failure.refusal ?? 'rejected'}:${failure.reason}`,
           );
           doubtfulInARow = 0;
+          // Email after email refused as spam: carrying on could get the account blocked.
+          refusedInARow = failure.refusal === 'policy' ? refusedInARow + 1 : 0;
+          if (refusedInARow >= circuitAfter) return pause('refused');
           break;
         }
         if (failure.kind === 'auth') {
@@ -184,9 +266,20 @@ export async function runSend(options: EngineOptions): Promise<Outcome> {
           await store.release(person.id);
           return pause('auth');
         }
+        if (failure.kind === 'blocked') {
+          // The provider said no, and would say no to everyone: wait with this
+          // person (and the rest) still in the queue.
+          if (failure.refusal && ABOUT_THE_PERSON_TOO.has(failure.refusal)) {
+            await store.markFailed(person.id, `${failure.refusal}:${failure.reason}`);
+          } else {
+            await store.release(person.id);
+          }
+          return pause((failure.refusal && PAUSE_FOR[failure.refusal]) ?? 'connection');
+        }
         if (failure.kind === 'uncertain') {
           await store.markUncertain(person.id, failure.reason);
           doubtfulInARow += 1;
+          refusedInARow = 0;
           if (doubtfulInARow >= circuitAfter) return pause('connection');
           break;
         }
@@ -204,7 +297,13 @@ export async function runSend(options: EngineOptions): Promise<Outcome> {
           await store.release(person.id);
           return pause('connection');
         }
+        if (failure.refusal === 'providerRate') {
+          // Still "too fast" after waiting: the next person would hear the same.
+          await store.release(person.id);
+          return pause('providerLimit');
+        }
         await store.markFailed(person.id, `temporary:${failure.reason}`);
+        refusedInARow = 0;
         break;
       }
     }

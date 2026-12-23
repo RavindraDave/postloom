@@ -151,6 +151,7 @@ describe('accounts that sign in with Google or Microsoft', () => {
       auth: 'google',
       provider: 'gmail',
       username: 'asha@gmail.example',
+      address: 'asha@gmail.example',
       name: 'asha@gmail.example',
       lastTestOk: true,
     });
@@ -161,7 +162,12 @@ describe('accounts that sign in with Google or Microsoft', () => {
   it('checks a Microsoft account can send before saving it', async () => {
     const { handlers, verify } = setUp();
     const account = await handlers['accounts:signIn']({ provider: 'microsoft', name: 'Work' });
-    expect(account).toMatchObject({ auth: 'microsoft', provider: 'outlook', name: 'Work' });
+    expect(account).toMatchObject({
+      auth: 'microsoft',
+      provider: 'outlook',
+      name: 'Work',
+      address: 'asha@outlook.example',
+    });
     const config = verify.mock.calls[0]?.[0];
     expect(config).toMatchObject({
       host: 'smtp-mail.outlook.com',
@@ -176,12 +182,48 @@ describe('accounts that sign in with Google or Microsoft', () => {
     const first = await handlers['accounts:signIn']({ provider: 'google' });
     const again = await handlers['accounts:signIn']({ provider: 'google', accountId: first.id });
     expect(again.id).toBe(first.id);
+    expect(again.address).toBe('asha@gmail.example');
     expect(await handlers['accounts:list'](undefined)).toHaveLength(1);
 
     fake.emails.google = 'someone-else@gmail.example';
     await expect(
       handlers['accounts:signIn']({ provider: 'google', accountId: first.id }),
     ).rejects.toMatchObject({ messageKey: 'errors.signInOtherAddress' });
+  });
+
+  it('lets a signed-in account be renamed and limited, but not pointed elsewhere', async () => {
+    const { handlers, verify } = setUp();
+    const account = await handlers['accounts:signIn']({ provider: 'microsoft' });
+    verify.mockClear();
+
+    const edited = await handlers['accounts:update']({
+      id: account.id,
+      name: 'Work',
+      dailyLimit: 100,
+      delayMs: 3000,
+    });
+    expect(edited).toMatchObject({ name: 'Work', dailyLimit: 100, delayMs: 3000 });
+
+    for (const change of [
+      { host: 'smtp.elsewhere.example' },
+      { host: 'smtp.elsewhere.example', password: 'typed' },
+      { username: 'someone@else.example' },
+      { address: 'someone@else.example' },
+      { password: 'a password' },
+      { port: 465 },
+    ]) {
+      await expect(
+        handlers['accounts:update']({ id: account.id, ...change }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN', messageKey: 'errors.accountSignedInDetails' });
+    }
+    // The sign-in token was never offered to any server on the way.
+    expect(verify).not.toHaveBeenCalled();
+    expect(await repos.accounts.get(account.id)).toMatchObject({
+      host: 'smtp-mail.outlook.com',
+      username: 'asha@outlook.example',
+      address: 'asha@outlook.example',
+      auth: 'microsoft',
+    });
   });
 
   it('sends Google accounts through the Gmail API with a fresh token', async () => {

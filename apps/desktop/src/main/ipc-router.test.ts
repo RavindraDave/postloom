@@ -27,14 +27,16 @@ function setup(overrides: Partial<IpcHandlers> = {}) {
     ...overrides,
   };
   const onError = vi.fn();
+  const onHandled = vi.fn();
   registerIpcHandlers(ipcMain, handlers, {
     isTrustedUrl: (url) => url.startsWith('app://postloom/'),
     onError,
+    onHandled,
   });
 
   const call = (channel: string, input?: unknown, frame: InvokeEvent['senderFrame'] = appFrame) =>
     listeners.get(channel)!({ senderFrame: frame }, input);
-  return { listeners, call, onError };
+  return { listeners, call, onError, onHandled };
 }
 
 const appFrame = { url: 'app://postloom/index.html', parent: null };
@@ -110,5 +112,17 @@ describe('registerIpcHandlers', () => {
       ok: false,
       error: { code: 'UNEXPECTED' },
     });
+  });
+
+  it('tells the app after a request was answered, and only then', async () => {
+    const { call, onHandled } = setup({
+      'app:getSecurity': () => Promise.reject(new Error('boom')),
+    });
+    await call('app:getInfo');
+    expect(onHandled).toHaveBeenCalledExactlyOnceWith('app:getInfo');
+    await call('app:getSecurity');
+    await call('templates:renderPreview', { mjml: 5 });
+    await call('app:getInfo', undefined, { url: 'https://evil.example/', parent: null });
+    expect(onHandled).toHaveBeenCalledOnce();
   });
 });

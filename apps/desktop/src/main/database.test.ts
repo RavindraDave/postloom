@@ -16,7 +16,9 @@ afterEach(() => {
 describe('openAppDatabase', () => {
   it('opens the database in the data folder and takes the daily backup', async () => {
     const location = databaseLocation(dir);
-    const opened = await openAppDatabase(location, vi.fn());
+    const restored = vi.fn();
+    const opened = await openAppDatabase(location, vi.fn(), restored);
+    expect(restored).not.toHaveBeenCalled();
 
     expect(opened).not.toBeNull();
     expect(location.file).toBe(join(dir, 'postloom.sqlite'));
@@ -33,7 +35,10 @@ describe('openAppDatabase', () => {
     rmSync(`${location.file}-wal`, { force: true });
 
     const ask = vi.fn(() => 'restore-latest' as const);
-    const opened = await openAppDatabase(location, ask);
+    const restored = vi.fn();
+    const opened = await openAppDatabase(location, ask, restored);
+    // The app is told, so schedules in the backup ask before anything goes out.
+    expect(restored).toHaveBeenCalledTimes(1);
 
     expect(ask).toHaveBeenCalledWith(
       expect.objectContaining({ fileName: expect.any(String) as string }),

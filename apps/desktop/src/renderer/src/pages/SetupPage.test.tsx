@@ -37,6 +37,7 @@ describe('SetupPage', () => {
         port: 587,
         security: 'starttls',
         username: 'asha@example.com',
+        address: 'asha@example.com',
         password: 'abcd efgh ijkl mnop',
         provider: 'gmail',
         name: 'My Gmail',
@@ -118,5 +119,100 @@ describe('SetupPage', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/can't store passwords safely/);
     expect(screen.getByRole('button', { name: 'Check and save' })).toBeDisabled();
+  });
+
+  it('connects a sending service whose sign-in name is a fixed word, and sends from the address', async () => {
+    const service = {
+      ...sampleAccount,
+      id: 'a9',
+      name: 'My SendGrid',
+      provider: 'sendgrid' as const,
+      username: 'apikey',
+      address: 'hello@brightlane.example',
+    };
+    const api = mockApi({ accounts: { create: vi.fn(() => ok(service)) } });
+    renderWithProviders(<SetupPage />, { route: '/setup' });
+    await userEvent.click(screen.getByRole('button', { name: "Let's start" }));
+
+    // The first look is today's six, plus one line for the rest.
+    expect(screen.getAllByRole('radio')).toHaveLength(6);
+    const more = screen.getByRole('button', { name: 'More providers and sending services' });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(more);
+    expect(more).toHaveAttribute('aria-expanded', 'true');
+    expect(await screen.findByRole('group', { name: 'Sending services' })).toBeVisible();
+    expect(screen.getByRole('group', { name: 'Email providers' })).toBeVisible();
+
+    await userEvent.click(screen.getByRole('radio', { name: /SendGrid/ }));
+    // Said before anything is typed.
+    expect(screen.getByRole('note')).toHaveTextContent(/sends emails for your own domain/);
+    await userEvent.click(screen.getByRole('button', { name: 'Continue with SendGrid' }));
+
+    expect(
+      screen.getByText(/can't send from a Gmail, Outlook or Yahoo address/),
+    ).toBeInTheDocument();
+    // The fixed word is never asked for.
+    expect(screen.queryByLabelText(/Sign-in name/)).not.toBeInTheDocument();
+    await userEvent.type(
+      screen.getByLabelText(/The address your emails come from/),
+      'hello@brightlane.example',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Check and save' }));
+    expect(await screen.findByText('Enter the key first.')).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText(/Key from SendGrid/), 'SG.a-key');
+    await userEvent.click(screen.getByRole('button', { name: 'Check and save' }));
+
+    await waitFor(() => {
+      expect(api.accounts.create).toHaveBeenCalledWith({
+        host: 'smtp.sendgrid.net',
+        port: 587,
+        security: 'starttls',
+        username: 'apikey',
+        address: 'hello@brightlane.example',
+        password: 'SG.a-key',
+        provider: 'sendgrid',
+        name: 'My SendGrid',
+      });
+    });
+
+    // The first sender gets the address, not the sign-in name.
+    expect(await screen.findByLabelText(/Email address people see/)).toHaveValue(
+      'hello@brightlane.example',
+    );
+    await userEvent.type(screen.getByLabelText(/Name people see/), 'Brightlane');
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => {
+      expect(api.senders.create).toHaveBeenCalledWith({
+        name: 'Brightlane',
+        emailAccountId: 'a9',
+        fromName: 'Brightlane',
+        fromAddress: 'hello@brightlane.example',
+      });
+    });
+    expect(await screen.findByText(/hello@brightlane\.example/)).toBeInTheDocument();
+  });
+
+  it('offers a known provider’s settings for an address typed under Something else', async () => {
+    mockApi();
+    renderWithProviders(<SetupPage />, { route: '/setup' });
+    await userEvent.click(screen.getByRole('button', { name: "Let's start" }));
+    await userEvent.click(screen.getByRole('radio', { name: /Something else/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Continue with Something else' }));
+
+    const address = screen.getByLabelText(/Your email address/);
+    await userEvent.type(address, 'name@brightlane.example');
+    expect(screen.queryByText(/This looks like/)).not.toBeInTheDocument();
+    await userEvent.clear(address);
+    await userEvent.type(address, 'name@aol.com');
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'This looks like an address from AOL Mail.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Use AOL Mail settings' }));
+
+    // AOL's form, with the address carried over and the server filled in.
+    expect(await screen.findByRole('heading', { name: 'Connect AOL Mail' })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Your email address/)).toHaveValue('name@aol.com');
+    expect(screen.getByLabelText(/App password/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Outgoing mail server/)).toHaveValue('smtp.aol.com');
   });
 });

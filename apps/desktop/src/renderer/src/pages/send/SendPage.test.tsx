@@ -198,6 +198,65 @@ describe('SendPage', () => {
     });
   });
 
+  it('says which addresses on the "Do not email" list are left off, without blocking', async () => {
+    const check = vi.fn((input: { skipRows: number[] }) =>
+      ok({
+        problems:
+          input.skipRows.length > 0
+            ? []
+            : [
+                {
+                  id: 'doNotEmailSome' as const,
+                  severity: 'worthALook' as const,
+                  rows: [2, 4, 9],
+                  leftOff: [
+                    { rowNo: 2, addresses: ['ben@example.com', 'boss@example.com'] },
+                    { rowNo: 4, addresses: ['audit@example.com'] },
+                  ],
+                },
+              ],
+        toSendRows: input.skipRows.length > 0 ? [3] : [2, 3, 4, 9],
+        leftOut: { skipped: input.skipRows.length, disabled: 0, doNotEmail: 0, duplicate: 0 },
+        dailyLimit: 450,
+        remainingToday: 450,
+        attachments: { files: 0, bytes: 0, outsideFolders: [] },
+      }),
+    );
+    mockApi({ recipients: { check } });
+    renderSend('/send?template=t1');
+    await pickList();
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('combobox', { name: 'First Name' });
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    const problem = await screen.findByText(
+      '3 rows have an address on your “Do not email” list. Their emails go without those addresses.',
+    );
+    const worthALook = screen.getByRole('region', { name: 'Worth a look' });
+    expect(worthALook).toContainElement(problem);
+    expect(screen.queryByRole('region', { name: 'Must fix before sending' })).toBeNull();
+    const rows = within(worthALook).getAllByRole('listitem');
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'Row 2: not sent to ben@example.com, boss@example.com',
+      'Row 4: not sent to audit@example.com',
+    ]);
+    expect(within(worthALook).getByText('and 1 more row.')).toBeInTheDocument();
+    expect(
+      within(worthALook).getByText(/Everyone else in the row still gets the email/),
+    ).toBeInTheDocument();
+    // A note, not an alarm; and a test email is all that stands before Continue.
+    expect(problem.closest('[data-problem="doNotEmailSome"]')).toHaveAttribute('role', 'note');
+    expect(screen.getByText('4 emails will be sent from Asha Kapoor.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Continue without a test' }));
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
+
+    // Or leave the whole rows out.
+    await userEvent.click(screen.getByRole('button', { name: 'Leave these rows out' }));
+    await waitFor(() => {
+      expect(check).toHaveBeenLastCalledWith(expect.objectContaining({ skipRows: [2, 4, 9] }));
+    });
+  });
+
   it('leaves out rows with problems when asked, and can put them back', async () => {
     const check = vi.fn((input: { skipRows: number[] }) =>
       ok({

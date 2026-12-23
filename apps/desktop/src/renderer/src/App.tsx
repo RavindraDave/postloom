@@ -1,9 +1,11 @@
-import { MantineProvider } from '@mantine/core';
+import { MantineProvider, mergeThemeOverrides } from '@mantine/core';
 import { Notifications } from '@mantine/notifications';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { HashRouter, Route, Routes } from 'react-router';
 import { AppLayout } from './layout/AppLayout';
+import { DoNotEmailPage } from './pages/DoNotEmailPage';
 import { HelpPage } from './pages/HelpPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { HomePage } from './pages/HomePage';
@@ -29,10 +31,21 @@ export function createQueryClient(): QueryClient {
 
 export function App() {
   const [queryClient] = useState(createQueryClient);
+  const { t } = useTranslation();
+  // Pop-up notes get a named close button, so screen readers can say what it does.
+  const themed = useMemo(
+    () =>
+      mergeThemeOverrides(theme, {
+        components: {
+          Notification: { defaultProps: { closeButtonProps: { 'aria-label': t('common.close') } } },
+        },
+      }),
+    [t],
+  );
   return (
     <QueryClientProvider client={queryClient}>
       <MantineProvider
-        theme={theme}
+        theme={themed}
         cssVariablesResolver={cssVariablesResolver}
         defaultColorScheme="auto"
       >
@@ -59,6 +72,7 @@ export function AppRoutes() {
         <Route path="senders" element={<SendersPage />} />
         <Route path="history" element={<HistoryPage />} />
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="settings/do-not-email" element={<DoNotEmailPage />} />
         <Route path="help" element={<HelpPage />} />
         <Route path="help/:topic" element={<HelpPage />} />
       </Route>

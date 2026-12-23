@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { checkRecipients, type CheckInput } from './checks';
+import { applyDoNotEmail } from '@postloom/core';
+import { checkRecipients, LEFT_OFF_SHOWN, type CheckInput } from './checks';
 import { guessMapping, matchFields, reconcileMapping } from './mapping';
 import { buildRecipients, splitAddresses, splitPaths } from './recipients';
 import { columnLetter, toRecipientTable } from './table';
@@ -147,6 +148,107 @@ describe('checking everyone before sending', () => {
     ]);
   });
 
+  describe('when only some of a row’s addresses are on the "Do not email" list', () => {
+    const person = (rowNo: number, to: string[], cc: string[] = [], bcc: string[] = []) => ({
+      rowNo,
+      to,
+      cc,
+      bcc,
+      enabled: true,
+      values: { 'First Name': 'x' },
+      invalidAddresses: [],
+      attachments: [],
+    });
+    const listed = new Set(['stop@example.com', 'boss@example.com']);
+
+    it('still sends, and says which addresses are left off each row', () => {
+      const result = checkRecipients(
+        input({
+          doNotEmail: listed,
+          recipients: [
+            person(2, ['a@example.com', 'stop@example.com']),
+            person(3, ['b@example.com'], ['boss@example.com'], ['stop@example.com']),
+            person(4, ['c@example.com'], ['d@example.com']),
+            person(5, ['stop@example.com'], ['e@example.com']),
+            person(6, ['stop@example.com', 'boss@example.com']),
+          ],
+        }),
+      );
+      expect(result.problems).toEqual([
+        { id: 'doNotEmail', severity: 'info', rows: [5, 6] },
+        {
+          id: 'doNotEmailSome',
+          severity: 'worthALook',
+          rows: [2, 3],
+          leftOff: [
+            { rowNo: 2, addresses: ['stop@example.com'] },
+            { rowNo: 3, addresses: ['boss@example.com', 'stop@example.com'] },
+          ],
+        },
+      ]);
+      expect(result.toSend.map((recipient) => recipient.rowNo)).toEqual([2, 3, 4]);
+      expect(result.leftOut).toEqual([
+        { rowNo: 5, reason: 'doNotEmail' },
+        { rowNo: 6, reason: 'doNotEmail' },
+      ]);
+    });
+
+    it('doesn’t mention rows that are left out anyway', () => {
+      const recipients = [
+        person(2, ['a@example.com'], ['stop@example.com']),
+        { ...person(3, ['b@example.com'], ['stop@example.com']), enabled: false },
+        person(4, ['a@example.com'], ['stop@example.com']),
+      ];
+      const result = checkRecipients(
+        input({ doNotEmail: listed, recipients, skipRows: new Set([2]) }),
+      );
+      // Row 2 was left out by hand, row 3 isn't marked to send; row 4 is all that's left.
+      expect(result.problems.find((problem) => problem.id === 'doNotEmailSome')).toEqual({
+        id: 'doNotEmailSome',
+        severity: 'worthALook',
+        rows: [4],
+        leftOff: [{ rowNo: 4, addresses: ['stop@example.com'] }],
+      });
+    });
+
+    it('counts every row but spells out only the first few', () => {
+      const recipients = Array.from({ length: LEFT_OFF_SHOWN + 30 }, (_unused, index) =>
+        person(index + 2, [`p${String(index)}@example.com`], ['stop@example.com']),
+      );
+      const problem = checkRecipients(input({ doNotEmail: listed, recipients })).problems.find(
+        (found) => found.id === 'doNotEmailSome',
+      );
+      expect(problem?.rows).toHaveLength(LEFT_OFF_SHOWN + 30);
+      expect(problem?.leftOff).toHaveLength(LEFT_OFF_SHOWN);
+    });
+
+    it('agrees with the rule the sending engine uses, for any mix of addresses', () => {
+      const pool = ['a@example.com', 'b@example.com', 'stop@example.com', 'boss@example.com'];
+      let seed = 3;
+      const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648);
+      const pick = (least: number) =>
+        Array.from({ length: least + (next() % 3) }, () => pool[next() % pool.length] ?? '');
+      const recipients = Array.from({ length: 300 }, (_unused, index) =>
+        // Each row its own first address, so no row counts as a repeat of another.
+        person(index + 2, [`row${String(index)}@example.com`, ...pick(0)], pick(0), pick(0)),
+      ).concat(
+        Array.from({ length: 100 }, (_unused, index) => person(index + 400, pick(1), pick(0))),
+      );
+      const result = checkRecipients(
+        input({ doNotEmail: listed, recipients, sendDuplicatesOnce: false }),
+      );
+      const partly = result.problems.find((problem) => problem.id === 'doNotEmailSome');
+      const whole = result.problems.find((problem) => problem.id === 'doNotEmail');
+      for (const recipient of recipients) {
+        const outcome = applyDoNotEmail(recipient, listed);
+        expect(whole?.rows.includes(recipient.rowNo) ?? false).toBe(outcome.send === null);
+        expect(partly?.rows.includes(recipient.rowNo) ?? false).toBe(
+          outcome.send !== null && outcome.removed.length > 0,
+        );
+      }
+    });
+  });
+
   it('is ready once the bad rows are left out', () => {
     const result = checkRecipients(input({ skipRows: new Set([5, 6]) }));
     expect(result.problems.filter((problem) => problem.severity === 'mustFix')).toEqual([]);
@@ -183,14 +285,27 @@ describe('checking everyone before sending', () => {
     expect(result.problems.some((problem) => problem.id === 'emptyDetail')).toBe(false);
   });
 
-  it('stops before going over today’s limit', () => {
+  it('says when the list is longer than today allows, and how many days it takes', () => {
     const result = checkRecipients(input({ remainingToday: 1, skipRows: new Set([5, 6]) }));
     expect(result.problems).toContainEqual({
       id: 'overDailyLimit',
-      severity: 'mustFix',
+      // Worth a look, not a mistake: the send stops at the limit and carries on another day.
+      severity: 'worthALook',
       rows: [3],
-      values: { count: 2, remaining: 1 },
+      values: { count: 2, remaining: 1, perDay: 1, days: 2 },
     });
+    const roomier = checkRecipients(
+      input({ remainingToday: 0, dailyLimit: 5, skipRows: new Set([5, 6]) }),
+    );
+    expect(roomier.problems.find((problem) => problem.id === 'overDailyLimit')).toMatchObject({
+      rows: [2, 3],
+      values: { count: 2, remaining: 0, perDay: 5, days: 2 },
+    });
+    expect(
+      checkRecipients(input({ remainingToday: 2, skipRows: new Set([5, 6]) })).problems.some(
+        (problem) => problem.id === 'overDailyLimit',
+      ),
+    ).toBe(false);
   });
 
   it('mentions very large sends', () => {

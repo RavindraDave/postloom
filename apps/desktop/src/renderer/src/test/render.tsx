@@ -2,8 +2,13 @@ import { MantineProvider } from '@mantine/core';
 import { Notifications } from '@mantine/notifications';
 import {
   DEFAULT_PREFERENCES,
+  type DoNotEmailEntry,
   type EmailAccountInfo,
+  type HoldReasonsInfo,
   type IpcResult,
+  type ScheduleChoice,
+  type ScheduleTimePreview,
+  type SendPerson,
   type SendSummary,
   type SenderInfo,
   type PostloomApi,
@@ -40,6 +45,7 @@ export const sampleAccount: EmailAccountInfo = {
   port: 587,
   security: 'starttls',
   username: 'asha@example.com',
+  address: 'asha@example.com',
   auth: 'password',
   hasPassword: true,
   dailyLimit: null,
@@ -47,6 +53,7 @@ export const sampleAccount: EmailAccountInfo = {
   lastTestedAt: '2026-09-24T09:41:00.000Z',
   lastTestOk: true,
   senderCount: 1,
+  limitAboveProviderConfirmed: false,
 };
 
 export const sampleSender: SenderInfo = {
@@ -93,6 +100,25 @@ export const sampleSend: SendSummary = {
   createdAt: '2026-09-25T09:00:00.000Z',
   startedAt: '2026-09-25T09:00:01.000Z',
   finishedAt: null,
+  schedule: null,
+  scheduledFor: null,
+  scheduledZone: null,
+  carryOn: false,
+};
+
+/** A send scheduled for 9:00 the next morning in Kolkata, not yet started. */
+export const scheduledSend: SendSummary = {
+  ...sampleSend,
+  id: 'send2',
+  status: 'ready',
+  running: false,
+  counts: { pending: 3, sending: 0, sent: 0, failed: 0, skipped: 0, uncertain: 0 },
+  current: null,
+  etaMs: 0,
+  startedAt: null,
+  schedule: 'scheduled',
+  scheduledFor: '2026-09-26T03:30:00.000Z',
+  scheduledZone: 'Asia/Kolkata',
 };
 
 type DeepPartial<T> = { [K in keyof T]?: Partial<T[K]> };
@@ -114,6 +140,11 @@ export function mockApi(overrides: DeepPartial<PostloomApi> = {}): PostloomApi {
         }),
       ),
       openDownloadPage: vi.fn(() => ok({ ok: true as const })),
+      signInStart: vi.fn(() => ok({ how: 'switch' as const, on: false, needsApproval: false })),
+      setSignInStart: vi.fn((input: { on: boolean }) =>
+        ok({ how: 'switch' as const, on: input.on, needsApproval: false }),
+      ),
+      openStartupSettings: vi.fn(() => ok({ ok: true as const })),
       ...overrides.app,
     },
     accounts: {
@@ -133,7 +164,7 @@ export function mockApi(overrides: DeepPartial<PostloomApi> = {}): PostloomApi {
       ),
       signInCancel: vi.fn(() => ok({ ok: true as const })),
       test: vi.fn(() => ok(sampleAccount)),
-      sendTestEmail: vi.fn(() => ok({ sentTo: sampleAccount.username })),
+      sendTestEmail: vi.fn(() => ok({ sentTo: sampleAccount.address })),
       ...overrides.accounts,
     },
     senders: {
@@ -205,7 +236,40 @@ export function mockApi(overrides: DeepPartial<PostloomApi> = {}): PostloomApi {
       resolveUncertain: vi.fn(() => ok(sampleSend)),
       problems: vi.fn(() => ok([])),
       exportReport: vi.fn(() => ok({ saved: true, fileName: 'Payment reminder 2026-09-25.csv' })),
+      findPeople: vi.fn(() => ok([] as SendPerson[])),
+      schedule: vi.fn(() => ok(scheduledSend)),
+      scheduleOptions: vi.fn(() =>
+        ok({
+          zone: 'Asia/Kolkata',
+          suggested: { year: 2026, month: 9, day: 26, hour: 9, minute: 0 },
+          firstDay: '2026-09-25',
+          lastDay: '2026-10-25',
+        }),
+      ),
+      previewTime: vi.fn((choice: ScheduleChoice) =>
+        ok<ScheduleTimePreview>({
+          problem: null,
+          scheduledFor: '2026-09-26T03:30:00.000Z',
+          local: choice.local,
+          zone: choice.zone ?? 'Asia/Kolkata',
+          adjusted: 'none',
+        }),
+      ),
+      changeTime: vi.fn(() => ok(scheduledSend)),
+      cancelSchedule: vi.fn(() =>
+        ok<SendSummary>({ ...scheduledSend, status: 'stopped', schedule: null }),
+      ),
+      setCarryOn: vi.fn(() => ok(scheduledSend)),
+      heldBecause: vi.fn(() => ok<HoldReasonsInfo>({ senderChanged: false, attachments: [] })),
       ...overrides.sends,
+    },
+    doNotEmail: {
+      list: vi.fn(() => ok({ entries: [] as DoNotEmailEntry[], matching: 0, total: 0 })),
+      add: vi.fn(() =>
+        ok({ added: 1, alreadyThere: 0, notValid: 0, notValidShown: [] as string[] }),
+      ),
+      remove: vi.fn(() => ok({ ok: true as const })),
+      ...overrides.doNotEmail,
     },
     data: {
       backups: vi.fn(() =>

@@ -52,6 +52,7 @@ async function setUp() {
     port: 587,
     security: 'starttls',
     username: 'office@example.com',
+    address: 'office@example.com',
     password: 'app password',
   });
   const sender = await handlers['senders:create']({
@@ -89,6 +90,36 @@ describe('send a test of a template', () => {
     // Personal details show as placeholders, never as personalisation code.
     expect(email?.html).toContain('[Invoice No]');
     expect(email?.html).not.toContain('{{');
+  });
+
+  it('carries the "stop these emails" line and header a real send would', async () => {
+    const { sender, template } = await setUp();
+    await handlers['templates:sendTest']({ id: template.id, senderId: sender.id });
+    expect(send.mock.calls[0]?.[1].unsubscribeTo).toBeUndefined();
+    expect(send.mock.calls[0]?.[1].text).not.toContain('reply to tell me');
+
+    const line = 'To stop these emails, reply to tell me. <3 {{First Name}}';
+    await handlers['templates:save']({
+      id: template.id,
+      document: {
+        ...template.document,
+        attrs: { ...template.document.attrs, unsubscribe: { text: line } },
+      },
+    });
+    await handlers['templates:sendTest']({
+      id: template.id,
+      senderId: sender.id,
+      values: { 'First Name': 'Rahul' },
+    });
+
+    const email = send.mock.calls[1]?.[1];
+    // Requests go where replies go.
+    expect(email?.unsubscribeTo).toBe('accounts@example.com');
+    expect(email?.text.trimEnd().endsWith(line)).toBe(true);
+    // Typed words, escaped; details aren't filled in here.
+    expect(email?.html).toContain(
+      'To stop these emails, reply to tell me. &lt;3 &#123;&#123;First Name&#125;&#125;</p>',
+    );
   });
 
   it('can send to another address', async () => {

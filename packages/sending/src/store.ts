@@ -11,7 +11,7 @@ export function createEngineStore(
   accountId: string,
   today: () => string = () => utcDay(),
 ): EngineStore {
-  const { sends, usage } = repos;
+  const { sends, usage, suppression } = repos;
   return {
     nextPending: () => sends.nextPending(sendId),
     claim: (id) => sends.claim(id),
@@ -19,6 +19,8 @@ export function createEngineStore(
     markFailed: (id, code) => sends.markFailed(id, code),
     markUncertain: (id, code) => sends.markUncertain(id, code),
     release: (id) => sends.release(id),
+    skip: (id, code) => sends.skip(id, code),
+    doNotEmail: (addresses) => suppression.among(addresses),
     setStatus: (status, reason) => sends.setStatus(sendId, status, reason ?? null),
     sentToday: () => usage.sentOn(accountId, today()),
     recordSent: async () => {

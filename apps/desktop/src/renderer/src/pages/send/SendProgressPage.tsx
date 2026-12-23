@@ -11,11 +11,12 @@ import {
   Stack,
   Table,
   Text,
+  TextInput,
   Title,
   VisuallyHidden,
 } from '@mantine/core';
-import { useDisclosure, useReducedMotion } from '@mantine/hooks';
-import type { SendProblem, SendSummary } from '@postloom/contracts';
+import { useDebouncedValue, useDisclosure, useReducedMotion } from '@mantine/hooks';
+import { MAX_PEOPLE_FOUND, type SendProblem, type SendSummary } from '@postloom/contracts';
 import {
   IconAlertTriangle,
   IconArrowLeft,
@@ -25,6 +26,7 @@ import {
   IconPlayerPlay,
   IconPlayerStop,
   IconQuestionMark,
+  IconSearch,
 } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -35,14 +37,21 @@ import {
   useResolveUncertain,
   useSend,
   useSendAction,
+  useSendPeople,
   useSendProblems,
 } from '../../api/queries';
+import { DoNotEmailButton } from '../../components/DoNotEmailButton';
+import { ScheduledSend } from '../../components/ScheduledSend';
 
 /** The reason codes the engine records, in plain words. */
 function reasonKey(errorCode: string | null): string {
   const code = (errorCode ?? '').split(':')[0] ?? '';
   const known = [
     'rejected',
+    'policy',
+    'mailboxFull',
+    'noSuchPerson',
+    'sandbox',
     'temporary',
     'invalid',
     'template',
@@ -107,7 +116,7 @@ function SendProgress({ send }: { send: SendSummary }) {
       <Paper withBorder radius="lg" p="lg">
         <Stack gap="md">
           <Announcer send={send} total={total} />
-          <Status send={send} total={total} />
+          {send.schedule ? <ScheduledSend send={send} /> : <Status send={send} total={total} />}
           <Progress
             value={total ? (settled / total) * 100 : 100}
             size="lg"
@@ -142,7 +151,90 @@ function SendProgress({ send }: { send: SendSummary }) {
       {showProblems && problems.data && problems.data.length > 0 && (
         <ProblemTable problems={problems.data} />
       )}
+
+      <FindSomeone sendId={send.id} />
     </Stack>
+  );
+}
+
+/**
+ * "Someone asked not to be emailed?": finds a person in this send by part of
+ * their address, to add them to the "Do not email" list (whether or not their
+ * email went out).
+ */
+function FindSomeone({ sendId }: { sendId: string }) {
+  const { t } = useTranslation();
+  const [typed, setTyped] = useState('');
+  const [search] = useDebouncedValue(typed.trim(), 250);
+  const people = useSendPeople(sendId, search);
+
+  return (
+    <Paper withBorder radius="lg" p="lg">
+      <Stack gap="sm">
+        <Title order={2} size="h4">
+          {t('progress.findTitle')}
+        </Title>
+        <Text c="var(--pl-ink-soft)">
+          {t('progress.findBody')}{' '}
+          <Anchor component={Link} to="/settings/do-not-email" underline="always">
+            {t('progress.findOpenList')}
+          </Anchor>
+        </Text>
+        <TextInput
+          maw={360}
+          type="search"
+          label={t('progress.findLabel')}
+          leftSection={<IconSearch size={16} aria-hidden />}
+          maxLength={100}
+          value={typed}
+          onChange={(event) => {
+            setTyped(event.currentTarget.value);
+          }}
+        />
+        {people.error && (
+          <Alert color="red" icon={<IconAlertTriangle />} role="alert">
+            {t(errorKey(people.error))}
+          </Alert>
+        )}
+        {/* A quiet live region: the send's own status above stays the page's "status". */}
+        <Text size="sm" c="var(--pl-ink-soft)" aria-live="polite">
+          {!search || !people.data
+            ? ''
+            : people.data.length === 0
+              ? t('progress.findNone', { query: search })
+              : people.data.length >= MAX_PEOPLE_FOUND
+                ? t('progress.findMany', { count: MAX_PEOPLE_FOUND })
+                : t('progress.findCount', { count: people.data.length })}
+        </Text>
+        {search && people.data && people.data.length > 0 && (
+          <Table withTableBorder striped aria-label={t('progress.findResults')}>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>{t('progress.row')}</Table.Th>
+                <Table.Th>{t('progress.address')}</Table.Th>
+                <Table.Th>{t('progress.what')}</Table.Th>
+                <Table.Th>{t('doNotEmail.column')}</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {people.data.map((person) => (
+                <Table.Tr key={person.rowNo}>
+                  <Table.Td>{person.rowNo}</Table.Td>
+                  <Table.Td style={{ overflowWrap: 'anywhere' }}>{person.to}</Table.Td>
+                  <Table.Td>{t(`progress.personStatus.${person.status}`)}</Table.Td>
+                  <Table.Td>
+                    <DoNotEmailButton
+                      addresses={person.addresses}
+                      onList={person.onDoNotEmailList}
+                    />
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        )}
+      </Stack>
+    </Paper>
   );
 }
 
@@ -179,7 +271,9 @@ function Announcer({ send, total }: { send: SendSummary; total: number }) {
         ? t('progress.stopped', { count: counts.pending + counts.sending })
         : send.status === 'paused'
           ? t(`progress.paused.${send.pauseReason ?? 'user'}`)
-          : '';
+          : send.schedule
+            ? t(`history.schedules.${send.schedule}`)
+            : '';
   // Only a new moment changes what is read out (state adjusted while rendering).
   const [spoken, setSpoken] = useState({ moment, message });
   if (spoken.moment !== moment) setSpoken({ moment, message });
@@ -246,7 +340,15 @@ function Status({ send, total }: { send: SendSummary; total: number }) {
         color={send.pauseReason === 'user' || send.pauseReason === 'sleep' ? 'gray' : 'yellow'}
         icon={<IconPlayerPause />}
       >
-        {t(`progress.paused.${send.pauseReason ?? 'user'}`)}
+        <Stack gap="xs" align="flex-start">
+          <Text size="sm">{t(`progress.paused.${send.pauseReason ?? 'user'}`)}</Text>
+          {(send.pauseReason === 'dailyLimit' || send.pauseReason === 'auth') && (
+            // Both are put right on the account, so take the person there.
+            <Button component={Link} to="/senders" variant="default" size="xs">
+              {t('progress.openAccounts')}
+            </Button>
+          )}
+        </Stack>
       </Alert>
     );
   }
@@ -285,7 +387,8 @@ function Controls({ send }: { send: SendSummary }) {
             {t('progress.pause')}
           </Button>
         )}
-        {!send.running && send.status !== 'finished' && left > 0 && (
+        {/* A send that starts by itself has its own choices (ScheduledSend), not these. */}
+        {!send.running && send.status !== 'finished' && left > 0 && !send.schedule && (
           <Button
             leftSection={<IconPlayerPlay size={16} />}
             loading={resume.isPending}
@@ -297,7 +400,8 @@ function Controls({ send }: { send: SendSummary }) {
             {t('progress.resume')}
           </Button>
         )}
-        {(send.running || (send.status !== 'finished' && send.status !== 'stopped')) && (
+        {(send.running ||
+          (send.status !== 'finished' && send.status !== 'stopped' && !send.schedule)) && (
           <Button
             variant="subtle"
             color="red"
@@ -416,6 +520,7 @@ function ProblemTable({ problems }: { problems: SendProblem[] }) {
             <Table.Th>{t('progress.row')}</Table.Th>
             <Table.Th>{t('progress.address')}</Table.Th>
             <Table.Th>{t('progress.why')}</Table.Th>
+            <Table.Th>{t('doNotEmail.column')}</Table.Th>
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
@@ -427,6 +532,15 @@ function ProblemTable({ problems }: { problems: SendProblem[] }) {
                 {problem.status === 'uncertain'
                   ? t('progress.reasons.uncertain')
                   : t(reasonKey(problem.errorCode))}
+              </Table.Td>
+              <Table.Td>
+                {/* A row left out for being on the list says so under "Why" already. */}
+                {!(problem.errorCode === 'doNotEmail' && problem.onDoNotEmailList) && (
+                  <DoNotEmailButton
+                    addresses={problem.addresses ?? []}
+                    onList={problem.onDoNotEmailList ?? false}
+                  />
+                )}
               </Table.Td>
             </Table.Tr>
           ))}

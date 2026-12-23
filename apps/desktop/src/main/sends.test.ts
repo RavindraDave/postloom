@@ -1,5 +1,10 @@
 import { createRepositories, openDatabase, type OpenedDatabase } from '@postloom/db';
-import { SendFailure, type Mailer, type OutgoingEmail } from '@postloom/email';
+import {
+  listUnsubscribeHeader,
+  SendFailure,
+  type Mailer,
+  type OutgoingEmail,
+} from '@postloom/email';
 import { STARTER_GALLERY } from '@postloom/editor';
 import type { Outcome } from '@postloom/sending';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -86,6 +91,7 @@ async function setUp(delayMs = 0) {
     port: 587,
     security: 'starttls',
     username: 'office@example.com',
+    address: 'office@example.com',
     password: 'app password',
   });
   const sender = await handlers['senders:create']({
@@ -162,8 +168,22 @@ describe('sending', () => {
     await until(started.id, (s) => s.status === 'finished' && !s.running);
     expect(delivered.map((e) => e.to[0])).toEqual(['asha@example.com']);
     expect(await handlers['sends:problems']({ id: started.id })).toEqual([
-      { rowNo: 3, to: 'ben@example.com', status: 'skipped', errorCode: 'doNotEmail' },
-      { rowNo: 4, to: 'cara@example.com', status: 'skipped', errorCode: 'skipped' },
+      {
+        rowNo: 3,
+        to: 'ben@example.com',
+        status: 'skipped',
+        errorCode: 'doNotEmail',
+        addresses: ['ben@example.com'],
+        onDoNotEmailList: true,
+      },
+      {
+        rowNo: 4,
+        to: 'cara@example.com',
+        status: 'skipped',
+        errorCode: 'skipped',
+        addresses: ['cara@example.com'],
+        onDoNotEmailList: false,
+      },
     ]);
   });
 
@@ -173,7 +193,15 @@ describe('sending', () => {
     const started = await handlers['sends:start']({ ...input, skipRows: [5] });
     await until(started.id, (s) => s.status === 'finished' && !s.running);
     expect(await handlers['sends:problems']({ id: started.id })).toEqual([
-      { rowNo: 5, to: 'not an address', status: 'skipped', errorCode: 'skipped' },
+      {
+        rowNo: 5,
+        to: 'not an address',
+        status: 'skipped',
+        errorCode: 'skipped',
+        // Nothing that could go on the "Do not email" list.
+        addresses: [],
+        onDoNotEmailList: false,
+      },
     ]);
   });
 
@@ -223,6 +251,29 @@ describe('sending', () => {
     expect(delivered).toHaveLength(2);
   });
 
+  it('works the daily limit out afresh each time a send carries on', async () => {
+    const { account, input } = await setUp(60_000);
+    const started = await handlers['sends:start'](input);
+    await until(started.id, (s) => s.counts.sent === 1);
+    await handlers['sends:pause']({ id: started.id });
+    await until(started.id, (s) => s.status === 'paused' && !s.running);
+
+    // The account's limit is lowered to what has already gone out today.
+    await handlers['accounts:update']({ id: account.id, dailyLimit: 1 });
+    await handlers['sends:resume']({ id: started.id });
+    const held = await until(started.id, (s) => s.pauseReason === 'dailyLimit' && !s.running);
+    expect(held.counts).toMatchObject({ sent: 1, pending: 2 });
+    expect(delivered).toHaveLength(1);
+
+    // Raised on the account, as the pause message says: the same send carries on.
+    await handlers['accounts:update']({ id: account.id, dailyLimit: 2 });
+    await handlers['sends:resume']({ id: started.id });
+    await until(started.id, (s) => s.counts.sent === 2);
+    await handlers['sends:stop']({ id: started.id });
+    await until(started.id, (s) => s.status === 'stopped' && !s.running);
+    expect(delivered).toHaveLength(2);
+  });
+
   it('retries failed people when asked', async () => {
     const { input } = await setUp();
     respond = (email) =>
@@ -232,7 +283,14 @@ describe('sending', () => {
     expect(done.counts).toMatchObject({ sent: 2, failed: 1 });
     expect(notify).toHaveBeenCalledWith('Sending finished', "2 sent. 1 couldn't be sent.");
     expect(await handlers['sends:problems']({ id: started.id })).toEqual([
-      { rowNo: 3, to: 'ben@example.com', status: 'failed', errorCode: 'rejected:550' },
+      {
+        rowNo: 3,
+        to: 'ben@example.com',
+        status: 'failed',
+        errorCode: 'rejected:550',
+        addresses: ['ben@example.com'],
+        onDoNotEmailList: false,
+      },
     ]);
 
     respond = () => null;
@@ -285,6 +343,28 @@ describe('sending', () => {
     expect(delivered.filter((e) => e.to[0] === asha!.to[0])).toHaveLength(2);
   });
 
+  it('reopens a finished send when uncertain emails are to be sent again', async () => {
+    const { input } = await setUp();
+    respond = (email) =>
+      email.to[0] === 'cara@example.com' ? new SendFailure('uncertain', 'ETIMEDOUT') : null;
+    const started = await handlers['sends:start'](input);
+    await until(started.id, (s) => s.status === 'finished' && !s.running);
+    respond = () => null;
+
+    const reopened = await handlers['sends:resolveUncertain']({ id: started.id, action: 'resend' });
+    // Paused, not sending: the person presses "Carry on sending" when ready.
+    expect(reopened).toMatchObject({
+      status: 'paused',
+      pauseReason: 'user',
+      running: false,
+      counts: { pending: 1, uncertain: 0 },
+    });
+    await handlers['sends:resume']({ id: started.id });
+    const done = await until(started.id, (s) => s.status === 'finished' && !s.running);
+    expect(done.counts).toMatchObject({ sent: 3, pending: 0 });
+    expect(delivered.filter((e) => e.to[0] === 'cara@example.com')).toHaveLength(1);
+  });
+
   it('allows one running send per email account', async () => {
     const { input } = await setUp(60_000);
     const first = await handlers['sends:start'](input);
@@ -292,7 +372,268 @@ describe('sending', () => {
     await expect(handlers['sends:start'](input)).rejects.toMatchObject({
       messageKey: 'errors.sendAccountBusy',
     });
+    // The one that couldn't start leaves nothing behind.
+    expect((await handlers['sends:list'](undefined)).map((send) => send.id)).toEqual([first.id]);
     await handlers['sends:stop']({ id: first.id });
+  });
+});
+
+describe('rows where only some addresses are on the "Do not email" list', () => {
+  it('says at the Check which addresses are left off, and the send then does exactly that', async () => {
+    listText = [
+      'Email,Cc,Bcc,First Name,Invoice No,Amount,Due Date',
+      'asha@example.com; ben@example.com,boss@example.com,,Asha,INV-1,£120,1 Oct',
+      'ben@example.com,cara@example.com,,Ben,INV-2,£80,2 Oct',
+      'cara@example.com,,Audit@Example.com,Cara,INV-3,£10,3 Oct',
+      'dee@example.com,,,Dee,INV-4,£5,4 Oct',
+    ].join('\n');
+    const { input } = await setUp();
+    await repos.suppression.addMany(['ben@example.com', 'boss@example.com'], 'Asked to stop');
+    await repos.suppression.add('AUDIT@example.com', '');
+
+    const checked = await handlers['recipients:check'](input);
+
+    // Worth a look, never a reason not to send.
+    expect(checked.problems.filter((problem) => problem.severity === 'mustFix')).toEqual([]);
+    expect(checked.problems).toContainEqual({
+      id: 'doNotEmailSome',
+      severity: 'worthALook',
+      rows: [2, 4],
+      leftOff: [
+        { rowNo: 2, addresses: ['ben@example.com', 'boss@example.com'] },
+        { rowNo: 4, addresses: ['audit@example.com'] },
+      ],
+    });
+    // A row whose every "To" address is listed is still left out whole.
+    expect(checked.problems).toContainEqual({ id: 'doNotEmail', severity: 'info', rows: [3] });
+    expect(checked.leftOut.doNotEmail).toBe(1);
+    expect(checked.toSendRows).toEqual([2, 4, 5]);
+    // The preview of a person's email shows who it will really go to.
+    const { token, sheet, mapping, fieldMap } = input;
+    const row = { token, sheet, mapping, fieldMap };
+    expect(await handlers['recipients:row']({ ...row, rowNo: 2 })).toMatchObject({
+      to: ['asha@example.com'],
+      cc: [],
+      bcc: [],
+    });
+    expect(await handlers['recipients:row']({ ...row, rowNo: 5 })).toMatchObject({
+      to: ['dee@example.com'],
+    });
+
+    const started = await handlers['sends:start'](input);
+    await until(started.id, (s) => s.status === 'finished' && !s.running);
+
+    expect(delivered.map(({ to, cc, bcc }) => ({ to, cc, bcc }))).toEqual([
+      { to: ['asha@example.com'], cc: [], bcc: [] },
+      { to: ['cara@example.com'], cc: [], bcc: [] },
+      { to: ['dee@example.com'], cc: [], bcc: [] },
+    ]);
+  });
+
+  it('says nothing when nobody in the list of people is on it', async () => {
+    const { input } = await setUp();
+    await repos.suppression.add('someone.else@example.com', '');
+    const checked = await handlers['recipients:check'](input);
+    expect(checked.problems.map((problem) => problem.id)).not.toContain('doNotEmailSome');
+  });
+});
+
+describe('a way to stop these emails', () => {
+  const LINE = "If you'd rather not get these emails, reply to tell me.";
+  const withLine = async (templateId: string) => {
+    const template = await handlers['templates:get']({ id: templateId });
+    await handlers['templates:save']({
+      id: templateId,
+      document: {
+        ...template.document,
+        attrs: { ...template.document.attrs, unsubscribe: { text: LINE } },
+      },
+    });
+  };
+
+  it('adds nothing unless the template asks for it', async () => {
+    const { input } = await setUp();
+    const started = await handlers['sends:start'](input);
+    await until(started.id, (s) => s.status === 'finished' && !s.running);
+
+    expect(delivered).toHaveLength(3);
+    for (const email of delivered) {
+      expect(email.unsubscribeTo).toBeUndefined();
+      expect(email.text).not.toContain('rather not');
+    }
+  });
+
+  it('ends every email with the line, and points mail programs at the sender', async () => {
+    // A person's own details can look like anything; they never reach the header.
+    listText = [
+      'Email,First Name,Invoice No,Amount,Due Date',
+      'asha@example.com,Asha,INV-1,£120,1 Oct',
+      'ben@example.com,"x@evil.example>,<https://evil.example",INV-2,£80,2 Oct',
+    ].join('\n');
+    const { input, template } = await setUp();
+    await withLine(template.id);
+
+    const started = await handlers['sends:start'](input);
+    await until(started.id, (s) => s.status === 'finished' && !s.running);
+
+    expect(delivered).toHaveLength(2);
+    for (const email of delivered) {
+      expect(email.unsubscribeTo).toBe('office@example.com');
+      expect(listUnsubscribeHeader(email.unsubscribeTo)).toBe(
+        '<mailto:office@example.com?subject=Unsubscribe>',
+      );
+      expect(email.text.trimEnd().endsWith(LINE)).toBe(true);
+      expect(email.html).toContain(`${LINE}</p>`);
+    }
+  });
+
+  it('uses the sender’s reply address when it has one', async () => {
+    const { input, template, sender } = await setUp();
+    await withLine(template.id);
+    await handlers['senders:update']({ id: sender.id, replyTo: 'accounts@example.com' });
+
+    const started = await handlers['sends:start'](input);
+    await until(started.id, (s) => s.status === 'finished' && !s.running);
+
+    expect(delivered.map((email) => email.unsubscribeTo)).toEqual([
+      'accounts@example.com',
+      'accounts@example.com',
+      'accounts@example.com',
+    ]);
+  });
+
+  it('keeps the line a send started with, even if the template changes after', async () => {
+    const { input, template } = await setUp(60_000);
+    await withLine(template.id);
+    const started = await handlers['sends:start'](input);
+    await until(started.id, (s) => s.counts.sent === 1);
+    await handlers['sends:pause']({ id: started.id });
+    await until(started.id, (s) => s.status === 'paused' && !s.running);
+
+    const now = await handlers['templates:get']({ id: template.id });
+    const attrs = { ...now.document.attrs };
+    delete attrs.unsubscribe;
+    await handlers['templates:save']({ id: template.id, document: { ...now.document, attrs } });
+    await handlers['sends:resume']({ id: started.id });
+    await until(started.id, (s) => s.counts.sent === 2);
+    await handlers['sends:stop']({ id: started.id });
+    await until(started.id, (s) => s.status === 'stopped' && !s.running);
+
+    expect(delivered).toHaveLength(2);
+    for (const email of delivered) {
+      expect(email.unsubscribeTo).toBe('office@example.com');
+      expect(email.text.trimEnd().endsWith(LINE)).toBe(true);
+    }
+  });
+});
+
+describe('the "Do not email" list and sends', () => {
+  const leftOut = async (id: string) =>
+    (await handlers['sends:problems']({ id }))
+      .filter((person) => person.errorCode === 'doNotEmail')
+      .map((person) => person.to);
+
+  it('does not email someone added while the send was paused', async () => {
+    const { input } = await setUp(60_000);
+    const started = await handlers['sends:start'](input);
+    await until(started.id, (s) => s.counts.sent === 1);
+    await handlers['sends:pause']({ id: started.id });
+    await until(started.id, (s) => s.status === 'paused' && !s.running);
+
+    await handlers['suppression:add']({ text: 'Ben Shah <BEN@example.com>', reason: 'Asked' });
+    await handlers['sends:resume']({ id: started.id });
+    await until(started.id, (s) => s.counts.skipped === 1);
+    await handlers['sends:stop']({ id: started.id });
+    await until(started.id, (s) => !s.running);
+    await handlers['sends:resume']({ id: started.id });
+    const done = await until(started.id, (s) => s.status === 'finished' && !s.running);
+
+    expect(done.counts).toMatchObject({ sent: 2, skipped: 1, pending: 0, failed: 0 });
+    expect(delivered.map((e) => e.to[0])).toEqual(['asha@example.com', 'cara@example.com']);
+    expect(await leftOut(started.id)).toEqual(['ben@example.com']);
+  });
+
+  it('does not retry a failed person who was added since', async () => {
+    const { input } = await setUp();
+    respond = (email) =>
+      email.to[0] === 'ben@example.com' ? new SendFailure('rejected', '550') : null;
+    const started = await handlers['sends:start'](input);
+    await until(started.id, (s) => s.status === 'finished' && !s.running);
+    const [failed] = await handlers['sends:problems']({ id: started.id });
+    expect(failed).toMatchObject({ addresses: ['ben@example.com'], onDoNotEmailList: false });
+
+    // "Don't email again", from the send's results.
+    await handlers['suppression:add']({ text: failed!.addresses!.join(', ') });
+    respond = () => null;
+    await handlers['sends:retryFailed']({ id: started.id });
+    const again = await until(started.id, (s) => s.status === 'finished' && !s.running);
+    expect(again.counts).toMatchObject({ sent: 2, failed: 0, skipped: 1 });
+    expect(delivered.map((e) => e.to[0])).toEqual(['asha@example.com', 'cara@example.com']);
+    expect(await handlers['sends:problems']({ id: started.id })).toEqual([
+      {
+        rowNo: 3,
+        to: 'ben@example.com',
+        status: 'skipped',
+        errorCode: 'doNotEmail',
+        addresses: ['ben@example.com'],
+        onDoNotEmailList: true,
+      },
+    ]);
+  });
+
+  it('does not send again to an uncertain person who was added since', async () => {
+    const { input } = await setUp();
+    respond = (email) =>
+      email.to[0] === 'cara@example.com' ? new SendFailure('uncertain', 'ETIMEDOUT') : null;
+    const started = await handlers['sends:start'](input);
+    await until(started.id, (s) => s.status === 'finished' && !s.running);
+    respond = () => null;
+
+    await handlers['suppression:add']({ text: 'cara@example.com' });
+    await handlers['sends:resolveUncertain']({ id: started.id, action: 'resend' });
+    await handlers['sends:resume']({ id: started.id });
+    const done = await until(started.id, (s) => s.status === 'finished' && !s.running);
+    expect(done.counts).toMatchObject({ sent: 2, uncertain: 0, skipped: 1 });
+    expect(delivered.filter((e) => e.to[0] === 'cara@example.com')).toHaveLength(0);
+  });
+
+  it('emails someone again once they are taken off the list', async () => {
+    const { input } = await setUp();
+    await handlers['suppression:add']({ text: 'ben@example.com' });
+    const first = await handlers['sends:start'](input);
+    await until(first.id, (s) => s.status === 'finished' && !s.running);
+    expect(delivered).toHaveLength(2);
+
+    await handlers['suppression:remove']({ email: 'ben@example.com' });
+    const second = await handlers['sends:start'](input);
+    await until(second.id, (s) => s.status === 'finished' && !s.running);
+    expect(delivered.slice(2).map((e) => e.to[0])).toContain('ben@example.com');
+  });
+
+  it('finds people in a send by part of their address, and says who is on the list', async () => {
+    const { input } = await setUp();
+    const started = await handlers['sends:start'](input);
+    await until(started.id, (s) => s.status === 'finished' && !s.running);
+    await handlers['suppression:add']({ text: 'cara@example.com' });
+
+    expect(await handlers['sends:findPeople']({ id: started.id, search: 'CARA' })).toEqual([
+      {
+        rowNo: 4,
+        to: 'cara@example.com',
+        status: 'sent',
+        addresses: ['cara@example.com'],
+        onDoNotEmailList: true,
+      },
+    ]);
+    const all = await handlers['sends:findPeople']({ id: started.id, search: '@example.com' });
+    expect(all.map((person) => [person.rowNo, person.onDoNotEmailList])).toEqual([
+      [2, false],
+      [3, false],
+      [4, true],
+    ]);
+    await expect(
+      handlers['sends:findPeople']({ id: 'no-such-send', search: 'a' }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 });
 

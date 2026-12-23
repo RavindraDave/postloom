@@ -57,12 +57,19 @@ describe('SendProgressPage', () => {
 
   it.each([
     ['dailyLimit', 'reached its daily limit'],
-    ['auth', 'stopped accepting the password'],
+    ['auth', 'stopped accepting the password or key'],
     ['connection', "couldn't reach your email provider"],
     ['user', 'Nothing more is sent until you carry on'],
   ] as const)('explains a pause for %s, with a way to carry on', async (reason, text) => {
     const api = renderProgress(paused(reason));
     expect(await screen.findByRole('status')).toHaveTextContent(new RegExp(text));
+    // What is put right on the account leads there; the rest has nowhere to send the person.
+    const toAccounts = screen.queryByRole('link', { name: 'Open Senders & accounts' });
+    if (reason === 'dailyLimit' || reason === 'auth') {
+      expect(toAccounts).toHaveAttribute('href', '/senders');
+    } else {
+      expect(toAccounts).not.toBeInTheDocument();
+    }
     await userEvent.click(screen.getByRole('button', { name: 'Carry on sending' }));
     await waitFor(() => {
       expect(api.sends.resume).toHaveBeenCalledWith({ id: 'send1' });
@@ -132,7 +139,7 @@ describe('SendProgressPage', () => {
     expect(screen.getByText("1 couldn't be sent. See why below.")).toBeInTheDocument();
     const table = await screen.findByRole('table', { name: 'People not emailed' });
     expect(within(table).getByText(/the address may not exist/)).toBeInTheDocument();
-    expect(within(table).getByText(/Do not email/)).toBeInTheDocument();
+    expect(within(table).getByText('On your “Do not email” list.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Try the failed ones again (1)' }));
@@ -186,5 +193,119 @@ describe('SendProgressPage', () => {
       },
       { timeout: 3000 },
     );
+  });
+
+  it('adds someone who was not emailed to the "Do not email" list, after asking', async () => {
+    const finished = {
+      ...sampleSend,
+      status: 'finished' as const,
+      running: false,
+      current: null,
+      etaMs: 0,
+      counts: { pending: 0, sending: 0, sent: 7, failed: 2, skipped: 1, uncertain: 0 },
+    };
+    const api = renderProgress(finished, {
+      sends: {
+        problems: vi.fn(() =>
+          ok([
+            {
+              rowNo: 3,
+              to: 'gone@nowhere.example',
+              status: 'failed' as const,
+              errorCode: 'rejected:550',
+              addresses: ['gone@nowhere.example'],
+              onDoNotEmailList: false,
+            },
+            {
+              rowNo: 4,
+              to: 'dan@example.com',
+              status: 'failed' as const,
+              errorCode: 'rejected:550',
+              addresses: ['dan@example.com'],
+              onDoNotEmailList: true,
+            },
+            {
+              rowNo: 5,
+              to: 'ben@example.com',
+              status: 'skipped' as const,
+              errorCode: 'doNotEmail',
+              addresses: ['ben@example.com'],
+              onDoNotEmailList: true,
+            },
+          ]),
+        ),
+      },
+    });
+    const table = await screen.findByRole('table', { name: 'People not emailed' });
+    const rows = within(table).getAllByRole('row');
+    // Already on the list: said once, with nothing to press.
+    expect(within(rows[2]!).getByText('On your “Do not email” list')).toBeInTheDocument();
+    expect(within(rows[2]!).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(rows[3]!).getAllByText(/Do not email/)).toHaveLength(1);
+
+    await userEvent.click(
+      within(rows[1]!).getByRole('button', { name: "Don't email gone@nowhere.example again" }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Stop emailing this person?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: "Don't email again" }));
+    await waitFor(() => {
+      expect(api.doNotEmail.add).toHaveBeenCalledWith({ text: 'gone@nowhere.example' });
+    });
+    // The table is read again, to show who is on the list now.
+    await waitFor(() => {
+      expect(api.sends.problems).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('finds someone whose email did go out, to stop emailing them', async () => {
+    const findPeople = vi.fn((input: { id: string; search: string }) =>
+      ok(
+        input.search === 'cara'
+          ? [
+              {
+                rowNo: 4,
+                to: 'cara@example.com',
+                status: 'sent' as const,
+                addresses: ['cara@example.com'],
+                onDoNotEmailList: false,
+              },
+            ]
+          : [],
+      ),
+    );
+    const api = renderProgress(sampleSend, { sends: { findPeople } });
+    expect(
+      await screen.findByRole('heading', { name: 'Has someone asked not to be emailed?' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the “Do not email” list' })).toHaveAttribute(
+      'href',
+      '/settings/do-not-email',
+    );
+    // Nothing is looked up until something is typed.
+    expect(findPeople).not.toHaveBeenCalled();
+
+    const box = screen.getByRole('searchbox', { name: 'Part of their email address' });
+    await userEvent.type(box, 'zzz');
+    expect(
+      await screen.findByText('Nobody in this send has “zzz” in their address.'),
+    ).toBeInTheDocument();
+
+    await userEvent.clear(box);
+    await userEvent.type(box, 'cara');
+    const table = await screen.findByRole('table', { name: 'People found in this send' });
+    expect(findPeople).toHaveBeenLastCalledWith({ id: 'send1', search: 'cara' });
+    expect(within(table).getByText('cara@example.com')).toBeInTheDocument();
+    expect(within(table).getByText('Sent')).toBeInTheDocument();
+    expect(screen.getByText('1 person found.')).toBeInTheDocument();
+
+    await userEvent.click(
+      within(table).getByRole('button', { name: "Don't email cara@example.com again" }),
+    );
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: "Don't email again" }),
+    );
+    await waitFor(() => {
+      expect(api.doNotEmail.add).toHaveBeenCalledWith({ text: 'cara@example.com' });
+    });
   });
 });

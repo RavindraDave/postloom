@@ -200,6 +200,18 @@ describe('sending engine', () => {
     expect(await repos.sends.counts(send.id)).toMatchObject({ sent: 2, pending: 2 });
   });
 
+  it('finishes, not pauses, when the last person was also the last the day allows', async () => {
+    await repos.usage.add(accountId, TODAY, 3);
+    const send = await makeSend(2);
+    const h = harness(send.id);
+    expect(await h.run({ dailyLimit: 5 })).toEqual({ status: 'finished' });
+    expect(h.sent).toHaveLength(2);
+    expect(await repos.sends.get(send.id)).toMatchObject({ status: 'finished' });
+    // With nobody left there is nothing to carry on with, even far over the limit.
+    const empty = await makeSend(0);
+    expect(await harness(empty.id).run({ dailyLimit: 1 })).toEqual({ status: 'finished' });
+  });
+
   it('tries again when the server says "not now", then succeeds', async () => {
     const send = await makeSend(1);
     const h = harness(send.id, (_e, call) =>
@@ -352,6 +364,163 @@ describe('sending engine', () => {
       }
       const counts = await repos.sends.counts(send.id);
       expect(counts.sending).toBe(0);
+    }
+  });
+});
+
+describe('the "Do not email" list while sending', () => {
+  const okResult = { messageId: '', accepted: [], rejected: [] };
+  const leftOut = async (sendId: string) =>
+    (await repos.sends.recipients(sendId, 'skipped')).map((p) => [p.rowNo, p.errorCode]);
+
+  it('leaves out someone added while the send was paused, whatever the capitals', async () => {
+    const send = await makeSend(3);
+    const h = harness(send.id);
+    let pause = false;
+    const first = await h.run({
+      requested: () => (pause ? 'user' : null),
+      sleep: () => {
+        pause = true;
+        return Promise.resolve();
+      },
+    });
+    expect(first).toEqual({ status: 'paused', reason: 'user' });
+    expect(h.sent.map((e) => e.to[0])).toEqual(['p1@example.com']);
+
+    await repos.suppression.add(' P2@Example.COM ', 'Asked to stop');
+    expect(await h.run()).toEqual({ status: 'finished' });
+    expect(h.sent.map((e) => e.to[0])).toEqual(['p1@example.com', 'p3@example.com']);
+    expect(await leftOut(send.id)).toEqual([[3, 'doNotEmail']]);
+    expect(await repos.sends.counts(send.id)).toMatchObject({ sent: 2, skipped: 1, pending: 0 });
+  });
+
+  it('leaves out someone added while the send is going, before their turn', async () => {
+    const send = await makeSend(3);
+    const h = harness(send.id);
+    await h.run({
+      // The wait between emails: someone is added during it.
+      sleep: async () => {
+        await repos.suppression.add('p3@example.com', '');
+      },
+    });
+    expect(h.sent.map((e) => e.to[0])).toEqual(['p1@example.com', 'p2@example.com']);
+    expect(await leftOut(send.id)).toEqual([[4, 'doNotEmail']]);
+  });
+
+  it('does not retry a failed person who has since been added', async () => {
+    const send = await makeSend(2);
+    const h = harness(send.id, (email) =>
+      email.to[0] === 'p1@example.com' ? smtpError({ responseCode: 550 }) : okResult,
+    );
+    await h.run();
+    expect(await repos.sends.counts(send.id)).toMatchObject({ sent: 1, failed: 1 });
+
+    await repos.suppression.add('p1@example.com', 'Bounced');
+    expect(await repos.sends.retryFailed(send.id)).toBe(1);
+    const again = harness(send.id);
+    expect(await again.run()).toEqual({ status: 'finished' });
+    expect(again.sent).toEqual([]);
+    expect(await leftOut(send.id)).toEqual([[2, 'doNotEmail']]);
+  });
+
+  it('does not send again to an uncertain person who has since been added', async () => {
+    const send = await makeSend(1);
+    const h = harness(send.id, () => smtpError({ code: 'ETIMEDOUT' }));
+    await h.run();
+    expect(await repos.sends.counts(send.id)).toMatchObject({ uncertain: 1 });
+
+    await repos.suppression.add('p1@example.com', '');
+    await repos.sends.resolveUncertain(send.id, 'resend');
+    const again = harness(send.id);
+    expect(await again.run()).toEqual({ status: 'finished' });
+    expect(again.sent).toEqual([]);
+    expect(await leftOut(send.id)).toEqual([[2, 'doNotEmail']]);
+  });
+
+  it('gives up a "try again later" when the person is added during the wait', async () => {
+    const send = await makeSend(2);
+    const h = harness(send.id, (email) =>
+      email.to[0] === 'p1@example.com' ? smtpError({ responseCode: 451 }) : okResult,
+    );
+    let waits = 0;
+    expect(
+      await h.run({
+        sleep: async () => {
+          waits += 1;
+          if (waits === 1) await repos.suppression.add('p1@example.com', '');
+        },
+      }),
+    ).toEqual({ status: 'finished' });
+    expect(h.sent.map((e) => e.to[0])).toEqual(['p2@example.com']);
+    expect(await leftOut(send.id)).toEqual([[2, 'doNotEmail']]);
+    expect(await repos.sends.counts(send.id)).toMatchObject({ sending: 0, failed: 0 });
+  });
+
+  it('takes a listed address off an email that also goes to others', async () => {
+    const send = await makeSend(1);
+    await opened.db
+      .updateTable('send_recipients')
+      .set({
+        to_address: 'p1@example.com, stop@example.com',
+        cc: 'boss@example.com, stop-cc@example.com',
+        bcc: 'stop-bcc@example.com',
+      })
+      .where('send_id', '=', send.id)
+      .execute();
+    await repos.suppression.addMany(
+      ['stop@example.com', 'stop-cc@example.com', 'stop-bcc@example.com'],
+      '',
+    );
+    const h = harness(send.id);
+    const progress: Progress[] = [];
+    expect(await h.run({ onProgress: (p) => progress.push(p), progressEveryMs: 0 })).toEqual({
+      status: 'finished',
+    });
+    expect(h.sent).toHaveLength(1);
+    expect(h.sent[0]).toMatchObject({ to: ['p1@example.com'], cc: ['boss@example.com'], bcc: [] });
+    // The progress line names only who is really being emailed.
+    expect(new Set(progress.map((p) => p.current?.to).filter(Boolean))).toEqual(
+      new Set(['p1@example.com']),
+    );
+  });
+
+  it('never emails a listed address, whatever the server does (randomised)', async () => {
+    let seed = 7;
+    const random = () => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31;
+      return seed / 2 ** 31;
+    };
+    for (let round = 0; round < 10; round += 1) {
+      const send = await makeSend(12);
+      const listedAt = new Map<string, number>();
+      const late: string[] = [];
+      let calls = 0;
+      const h = harness(send.id, (email) => {
+        calls += 1;
+        for (const address of email.to) {
+          if (listedAt.has(address)) late.push(address);
+        }
+        const pick = random();
+        if (pick < 0.5) return okResult;
+        return pick < 0.75 ? smtpError({ responseCode: 451 }) : smtpError({ code: 'ETIMEDOUT' });
+      });
+      const addSomeone = async () => {
+        if (random() > 0.3) return;
+        const address = `p${String(1 + Math.floor(random() * 12))}@example.com`;
+        if (listedAt.has(address)) return;
+        await repos.suppression.add(address.toUpperCase(), '');
+        listedAt.set(address, calls);
+      };
+      for (let resume = 0; resume < 30; resume += 1) {
+        const outcome = await h.run({ random, sleep: addSomeone });
+        await addSomeone();
+        await repos.sends.retryFailed(send.id);
+        await repos.sends.resolveUncertain(send.id, 'resend');
+        const counts = await repos.sends.counts(send.id);
+        if (outcome.status === 'finished' && counts.pending === 0) break;
+      }
+      expect(late, `round ${String(round)}`).toEqual([]);
+      for (const address of listedAt.keys()) await repos.suppression.remove(address);
     }
   });
 });

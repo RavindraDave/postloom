@@ -1,6 +1,7 @@
-import { AppError } from '@postloom/core';
+import { AppError, type EmailRefusal } from '@postloom/core';
 import nodemailer from 'nodemailer';
 import { sendWithGmailApi } from './gmail-api';
+import { recogniseRefusal } from './refusals';
 
 export interface SmtpAccountConfig {
   host: string;
@@ -41,6 +42,35 @@ export interface OutgoingEmail {
   inlineImages?: InlineImage[] | undefined;
   /** Files attached to the email. */
   attachments?: FileAttachment[] | undefined;
+  /**
+   * Adds a `List-Unsubscribe` header asking mail programs to offer "write to
+   * this address to stop these emails". Only ever the sender's own address.
+   */
+  unsubscribeTo?: string | undefined;
+}
+
+/** The subject of the email a mail program writes when someone asks to stop. */
+export const UNSUBSCRIBE_SUBJECT = 'Unsubscribe';
+
+/** One address, in the plain shape every mail server accepts in a header. */
+const HEADER_ADDRESS = /^[^\s<>()[\]\\,;:"@]+@[^\s<>()[\]\\,;:"@]+$/;
+
+/**
+ * The `List-Unsubscribe` value for an address: `<mailto:…?subject=Unsubscribe>`.
+ * The address is percent-encoded, so nothing in it can end the header, start
+ * another one or add to the link; an address that isn't one gives no header.
+ * There is no `List-Unsubscribe-Post`: stopping is by email, not one click.
+ */
+export function listUnsubscribeHeader(address: string | undefined): string | undefined {
+  if (!address || address.length > 254 || !HEADER_ADDRESS.test(address)) return undefined;
+  const at = address.lastIndexOf('@');
+  const encode = (part: string) =>
+    encodeURIComponent(part).replace(
+      /[!'()*]/g,
+      (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+    );
+  const to = `${encode(address.slice(0, at))}@${encode(address.slice(at + 1))}`;
+  return `<mailto:${to}?subject=${encode(UNSUBSCRIBE_SUBJECT)}>`;
 }
 
 export interface FileAttachment {
@@ -158,7 +188,9 @@ export async function sendEmail(
 
 /** Nodemailer's message options for an email (after the header check). */
 export function toMailOptions(email: OutgoingEmail) {
+  const listUnsubscribe = listUnsubscribeHeader(email.unsubscribeTo);
   return {
+    ...(listUnsubscribe ? { headers: { 'List-Unsubscribe': listUnsubscribe } } : {}),
     from: email.from.name
       ? { name: email.from.name, address: email.from.address }
       : email.from.address,
@@ -197,6 +229,7 @@ export function assertNoHeaderInjection(email: OutgoingEmail): void {
     email.from.name ?? '',
     email.from.address,
     email.replyTo ?? '',
+    email.unsubscribeTo ?? '',
     ...email.to,
     ...(email.cc ?? []),
     ...(email.bcc ?? []),
@@ -223,6 +256,9 @@ const CONNECTION_CODES = new Set([
   'EPROTOCOL',
 ]);
 
+/** Refusals that are about signing in (the others are about sending). */
+const SIGN_IN_REFUSALS = new Set<EmailRefusal>(['smtpOff', 'signInBlocked', 'appPassword']);
+
 /** Maps Nodemailer/Node errors to user-facing error codes, without leaking server responses. */
 export function toEmailError(error: unknown): AppError {
   const code =
@@ -232,6 +268,19 @@ export function toEmailError(error: unknown): AppError {
       ? Number(error.responseCode)
       : undefined;
 
+  // A refusal Postloom knows gets its own plain-words message (the name only:
+  // what the server said can contain addresses, so it stays out of the error).
+  const refusal = recogniseRefusal(error);
+  if (refusal) {
+    return new AppError(
+      {
+        code: SIGN_IN_REFUSALS.has(refusal) ? 'EMAIL_AUTH_FAILED' : 'EMAIL_REFUSED',
+        messageKey: `errors.refusal.${refusal}`,
+        details: { refusal, ...(responseCode ? { responseCode } : {}) },
+      },
+      { cause: error },
+    );
+  }
   if (AUTH_CODES.has(code) || responseCode === 535 || responseCode === 534) {
     return new AppError(
       { code: 'EMAIL_AUTH_FAILED', messageKey: 'errors.emailAuthFailed' },

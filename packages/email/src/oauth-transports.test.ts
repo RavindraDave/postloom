@@ -6,7 +6,8 @@ import { SMTPServer } from 'smtp-server';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { SendFailure } from './mailer';
 import { classifyFailure, openMailer, type Mailer } from './mailer';
-import { sendEmail, type OutgoingEmail, type SmtpAccountConfig } from './smtp';
+import MailComposer from 'nodemailer/lib/mail-composer';
+import { sendEmail, toMailOptions, type OutgoingEmail, type SmtpAccountConfig } from './smtp';
 
 const fixture = (name: string) =>
   readFileSync(fileURLToPath(new URL(`../test/fixtures/${name}`, import.meta.url)), 'utf8');
@@ -106,6 +107,25 @@ describe('sending with the Gmail API', () => {
     expect(raw).toContain('Subject: Your invoice');
     expect(raw).toContain('Cc: boss@example.com');
     expect(raw).toContain('Bcc: me@example.com');
+  });
+
+  it('carries the same List-Unsubscribe header as an email sent over SMTP', async () => {
+    const gmail = await startGmail(['good']);
+    const message = email('a@example.com', {
+      replyTo: 'accounts+billing@example.com',
+      unsubscribeTo: 'accounts+billing@example.com',
+    });
+
+    await openMailer(gmailAccount(gmail.base)).send(message);
+    // The exact bytes Nodemailer would put on the wire for the same email.
+    const overSmtp = (await new MailComposer(toMailOptions(message)).compile().build()).toString();
+
+    const headerOf = (raw: string) =>
+      /^List-Unsubscribe:\s*(.*)$/im.exec(raw.replace(/\r\n[ \t]+/g, ' '))?.[1];
+    const expected = '<mailto:accounts%2Bbilling@example.com?subject=Unsubscribe>';
+    expect(headerOf(gmail.uploads[0]?.raw ?? '')).toBe(expected);
+    expect(headerOf(overSmtp)).toBe(expected);
+    expect(gmail.uploads[0]?.raw).not.toMatch(/List-Unsubscribe-Post/i);
   });
 
   it('renews a token that runs out, and one that is refused', async () => {

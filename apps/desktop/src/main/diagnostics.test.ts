@@ -37,6 +37,7 @@ describe('diagnostics', () => {
       port: 587,
       security: 'starttls',
       username: 'asha@secret-company.example',
+      address: 'asha@secret-company.example',
       password: 'hunter2-app-password',
     });
     const sender = await handlers['senders:create']({
@@ -74,6 +75,8 @@ describe('diagnostics', () => {
     await repos.sends.markFailed(person!.id, 'rejected:550');
     await repos.sends.setStatus(send.id, 'finished');
 
+    await repos.suppression.addMany(['optout@private.example', 'gone@elsewhere.example'], 'Asked');
+
     expect(await handlers['app:exportDiagnostics'](undefined)).toEqual({
       saved: true,
       fileName: expect.stringMatching(/^Postloom diagnostics \d{4}-\d{2}-\d{2}\.json$/) as unknown,
@@ -86,6 +89,9 @@ describe('diagnostics', () => {
       'Very Private',
       'Confidential',
       'secret-customers',
+      'optout',
+      'elsewhere.example',
+      'Asked',
       'Asha',
     ]) {
       expect(text, secret).not.toContain(secret);
@@ -97,6 +103,7 @@ describe('diagnostics', () => {
       accounts: { count: 1, byProvider: { other: 1 }, withPassword: 1 },
       senders: 1,
       templates: 1,
+      doNotEmail: { count: 2 },
       sends: {
         count: 1,
         byStatus: { finished: 1 },

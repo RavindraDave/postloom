@@ -58,6 +58,19 @@ describe('reports', () => {
     expect(csv.startsWith('\uFEFF')).toBe(true);
   });
 
+  it('explains refusals Postloom recognises', () => {
+    expect(reasonWords('noSuchPerson:550')).toBe(
+      "The address doesn't exist or can't receive email (550)",
+    );
+    expect(reasonWords('mailboxFull:452')).toBe('Their mailbox is full (452)');
+    expect(reasonWords('sandbox:554')).toBe(
+      "The sending service is in test mode and hasn't confirmed this address (554)",
+    );
+    expect(reasonWords('policy:550')).toBe(
+      "Refused as spam or against the email provider's rules (550)",
+    );
+  });
+
   it('explains unknown reasons generically', () => {
     expect(reasonWords('something:odd')).toBe('Could not be sent (odd)');
     expect(reasonWords(null)).toBe('');

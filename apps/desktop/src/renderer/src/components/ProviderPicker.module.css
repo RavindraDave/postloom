@@ -53,3 +53,15 @@
   right: 10px;
   color: var(--mantine-color-loom-7);
 }
+
+.grid[data-more] {
+  margin-top: 8px;
+}
+
+.more {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+  font-weight: 600;
+}

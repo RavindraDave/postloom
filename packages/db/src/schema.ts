@@ -20,6 +20,8 @@ export interface EmailAccountsTable {
   port: number;
   security: string;
   username: string;
+  /** The address this account sends from; empty on older accounts, which send from `username`. */
+  address: string | null;
   /** 'password', 'google' or 'microsoft' (see AccountAuth). */
   auth: Generated<string>;
   /** Password, or OAuth refresh token, encrypted by the OS keychain (Electron safeStorage); never plaintext. */
@@ -116,6 +118,12 @@ export interface SendsTable {
   started_at: string | null;
   finished_at: string | null;
   pause_reason: string | null;
+  /** When the send starts by itself next (UTC, ISO); null when nothing is scheduled. */
+  scheduled_for: string | null;
+  /** The time zone (IANA name) the time was chosen in. */
+  scheduled_zone: string | null;
+  /** Set when that start was noticed too late; the person is asked before anything is sent. */
+  missed_at: string | null;
 }
 
 export interface SendRecipientsTable {

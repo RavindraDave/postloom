@@ -1,4 +1,6 @@
+import type { EmailRefusal } from '@postloom/core';
 import MailComposer from 'nodemailer/lib/mail-composer';
+import { recogniseGmailApiRefusal } from './refusals';
 import {
   toMailOptions,
   type OutgoingEmail,
@@ -29,12 +31,15 @@ const NOTHING_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ECONNEC
 export class GmailApiError extends Error {
   readonly code: string;
   readonly responseCode: number | undefined;
+  /** The known refusal this is (e.g. Google's own sending limit), if any. */
+  readonly refusal: EmailRefusal | undefined;
 
-  constructor(message: string, code: string, responseCode?: number) {
+  constructor(message: string, code: string, responseCode?: number, refusal?: EmailRefusal) {
     super(message);
     this.name = 'GmailApiError';
     this.code = code;
     this.responseCode = responseCode;
+    this.refusal = refusal;
   }
 }
 
@@ -65,13 +70,22 @@ async function upload(base: string, accessToken: string, raw: Buffer): Promise<R
   }
 }
 
-/** What an HTTP answer means, in SMTP terms. */
-function failureFor(status: number): GmailApiError {
-  if (status === 401 || status === 403) {
-    return new GmailApiError('Google refused the sign-in', 'EAUTH', 535);
+/**
+ * What an HTTP answer means, in SMTP terms. `body` is Google's explanation
+ * (JSON), read only for its reason code: any error answer means nothing was sent.
+ */
+function failureFor(status: number, body: unknown): GmailApiError {
+  const refusal = recogniseGmailApiRefusal(status, body) ?? undefined;
+  // Google's own limit: used up for the day, or too many emails too fast (try again later).
+  if (refusal === 'providerLimit') {
+    return new GmailApiError('Gmail limit reached', 'EGMAILLIMIT', 550, refusal);
   }
-  // Too many emails too fast: nothing was sent; try again later.
-  if (status === 429) return new GmailApiError('Gmail is busy', 'EGMAILBUSY', 421);
+  if (refusal === 'providerRate') {
+    return new GmailApiError('Gmail is busy', 'EGMAILBUSY', 421, refusal);
+  }
+  if (status === 401 || status === 403) {
+    return new GmailApiError('Google refused the sign-in', 'EAUTH', 535, refusal);
+  }
   // The email itself was refused (e.g. a bad address).
   if (status >= 400 && status < 500) {
     return new GmailApiError('Gmail refused the email', 'EGMAILREJECTED', 550);
@@ -101,7 +115,9 @@ export async function sendWithGmailApi(
     config.oauth = token;
     response = await upload(base, token.accessToken, raw);
   }
-  if (!response.ok) throw failureFor(response.status);
+  if (!response.ok) {
+    throw failureFor(response.status, await response.json().catch(() => undefined));
+  }
   const body = (await response.json().catch(() => ({}))) as { id?: unknown };
   return {
     messageId: typeof body.id === 'string' ? body.id : '',

@@ -82,6 +82,10 @@ jobs:
           POSTLOOM_MICROSOFT_CLIENT_ID: ${{ vars.POSTLOOM_MICROSOFT_CLIENT_ID }}
       - name: Installer size budget
         run: node scripts/check-installer-size.mjs apps/desktop/release
+      # ADR 0009: the Store package may only offer to start at sign-in, never do it unasked.
+      - name: The Store package's startup task is Postloom's own, and off
+        if: runner.os == 'Windows'
+        run: node scripts/check-appx-manifest.mjs apps/desktop/release
       - name: The macOS app is signed (ad-hoc) and intact
         if: runner.os == 'macOS'
         run: |

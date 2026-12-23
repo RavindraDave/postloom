@@ -35,6 +35,13 @@ the same way. For Google, that permission is only to send email as you
 (`gmail.send`): Postloom can't read, delete or search your mailbox. You can
 remove it at any time in your Google or Microsoft account's security settings.
 
+**If you switch on "Open Postloom when I sign in to this computer"** (it is
+off unless you do), Postloom adds itself to the programs your computer starts
+at sign-in: an entry for your user account on Windows, a login item on a Mac,
+or one small file in `~/.config/autostart` on Linux. It holds only where
+Postloom is installed. Switching it off removes it. Postloom installs no
+service and nothing that runs when Postloom is closed.
+
 None of this is sent to R2DSolutions.
 
 ## What leaves your computer
@@ -69,6 +76,10 @@ shared if you send it to someone yourself.
 - **Settings → Your data** lets you choose how long History is kept, clear it,
   take a backup or restore one, and open the folder where Postloom keeps its
   data.
+- **Settings → "Do not email" list** shows every address Postloom has been told never to send
+  to, and lets you add to it or take addresses off. The list stays on your computer: it is in
+  Postloom's database and its backups, and never in reports, diagnostics or logs. Clearing
+  History doesn't clear it, so a request not to be emailed keeps being honoured.
 - Deleting an email account in Senders & accounts deletes its saved password or sign-in.
 - Uninstalling Postloom and deleting its data folder removes everything it kept.
 

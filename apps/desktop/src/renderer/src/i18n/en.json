@@ -113,11 +113,25 @@
     "validationFailed": "Some information is missing or not valid.",
     "templateInvalid": "This template couldn't be read. Check it for typing mistakes.",
     "emailAuthFailed": "Your email provider didn't accept the password. Many providers, like Gmail, need an \"app password\" for apps like Postloom.",
-    "passwordMissing": "There's no saved password for this email account. Add it in Senders & accounts.",
+    "passwordMissing": "There's no saved password or key for this email account. Add it in Senders & accounts.",
     "passwordUnreadable": "Postloom can't read the saved password. If your computer asked for permission to use Postloom's saved passwords, choose Always Allow and try again. Otherwise (for example on a new computer), enter the password again in Senders & accounts.",
     "secretsUnavailable": "Postloom couldn't save the password safely. If your computer asked for permission to use Postloom's saved passwords, choose Always Allow and try again.",
     "emailConnectionFailed": "Postloom couldn't reach your email provider. Check your internet connection and the server details.",
     "emailSendFailed": "The email couldn't be sent. Please try again later.",
+    "refusal": {
+      "smtpOff": "Your email provider has switched off sending from apps like Postloom for this mailbox. Microsoft does this for many work accounts and for some new Outlook.com accounts. If it's a work or school account, ask your IT team to turn on \"Authenticated SMTP\" for your mailbox, then try again.",
+      "signInBlocked": "Your workplace's security settings didn't let Postloom sign in. Your password may be fine. Ask your IT team to let this app send email from your mailbox, or connect a different email account.",
+      "appPassword": "Your email provider needs an app password here, not your normal password. An app password is a separate password you make in your email account's security settings, just for apps like Postloom.",
+      "providerLimit": "Your email provider says you've reached its sending limit. This is the provider's own limit, not Postloom's daily limit. Wait until tomorrow and try again, or ask your provider about a higher limit.",
+      "providerRate": "Your email provider is asking Postloom to slow down. Nothing was sent. Wait a few minutes and try again.",
+      "senderRefused": "Your email provider won't send from this From address. Most providers only send from the address you signed in with, or one you've confirmed with them. Check the address on the sender, or confirm it with your provider.",
+      "sandbox": "Your sending service refused an address it hasn't confirmed. This usually means your account there is still in test mode (often called a \"sandbox\"), which only sends to addresses you've confirmed with the service, or that your From address isn't confirmed yet. Ask the service to switch on full sending, or confirm the address with it.",
+      "accountBlocked": "Your email provider has blocked this account from sending, usually because it suspects spam. Open your email on the web to look for a warning, or contact your provider (or your IT team) to have sending switched back on.",
+      "ownMailboxFull": "Your own mailbox is full, so your email provider won't send anything. Delete some old emails (sent ones count too) or get more storage, then try again.",
+      "policy": "Your email provider refused this email as spam or against its rules. Try plainer wording, fewer links and smaller attachments, and send to people who expect to hear from you.",
+      "mailboxFull": "That person's mailbox is full, so the email was refused. Try again later, or reach them another way.",
+      "noSuchPerson": "Your email provider says that address doesn't exist or can't receive email. Check it for typing mistakes."
+    },
     "headerLineBreak": "A subject, name or email address contains a line break. Remove it and try again.",
     "imageTooBig": "That picture file is too big (over 20 MB). Choose a smaller one.",
     "imageType": "Postloom can use PNG and JPEG pictures. Choose a .png or .jpg file.",
@@ -141,7 +155,13 @@
     "screenRetry": "Try again",
     "sendHasProblems": "Something on the Check step must be fixed before sending. Go back and fix it, then try again.",
     "sendNobody": "Nobody on this list will get an email. Put some rows back or choose another list.",
+    "onDoNotEmailList": "That address is on your “Do not email” list, so Postloom won't send to it. Send to another address, or take it off the list in Settings.",
+    "closing": "Postloom is closing, so nothing new can start. Open it again to carry on.",
     "sendAccountBusy": "This email account is already sending. Wait for that send to finish (or pause it), then try again.",
+    "scheduleTimeInvalid": "That date or time doesn't exist. Pick another one.",
+    "scheduleTimePast": "That time has already passed. Pick a time that is still to come.",
+    "scheduleTooFar": "That is more than 30 days away. Pick a time within the next 30 days.",
+    "scheduleGone": "This send is no longer scheduled: it has already started or was cancelled. Open it in History to see what happened.",
     "restoreWhileSending": "Emails are being sent right now. Wait for the send to finish (or pause it), then restore.",
     "wordOldFormat": "That's an older Word file (.doc). Open it in Word, choose Save As, pick Word Document (.docx), then import that file.",
     "wordTooBig": "That Word document is too big to import (over 25 MB). Try a copy with smaller pictures.",
@@ -151,13 +171,17 @@
     "signInExpired": "This account needs you to sign in again (you may have changed your password or removed Postloom’s access). Open Senders & accounts to sign in.",
     "signInOffline": "Couldn’t reach the sign-in service. Check your internet connection and try again.",
     "signInUnavailable": "Signing in with Google or Microsoft isn’t available in this copy of Postloom. Use an app password instead.",
-    "signInOtherAddress": "You signed in with a different address. Sign in as the address this account uses, or add it as a new account."
+    "signInOtherAddress": "You signed in with a different address. Sign in as the address this account uses, or add it as a new account.",
+    "accountSignedInDetails": "This account is signed in with Google or Microsoft, so its address and server can't be changed here. Connect a new account instead.",
+    "passwordNeededForNewServer": "Enter the password or key again to use a different server. A saved one is never sent to a new server.",
+    "limitNeedsConfirmation": "That is more than this provider's daily figure. Open Edit on the account and confirm the higher limit there."
   },
   "common": {
     "loading": "Loading…",
     "undo": "Undo",
     "cancel": "Cancel",
-    "saved": "Saved"
+    "saved": "Saved",
+    "close": "Close"
   },
   "settings": {
     "intro": "Make Postloom look and behave the way you like.",
@@ -210,7 +234,7 @@
     "delayHint": "For senders and accounts that don't have their own. A few seconds keeps email providers happy.",
     "seconds": "seconds",
     "dailyLimit": "Most emails a day from one account",
-    "dailyLimitHint": "Sending stops for the day at this number. If an account or its provider allows fewer, the lower number is used.",
+    "dailyLimitHint": "For accounts that don't have their own limit. If a provider allows fewer, the lower number is used.",
     "defaultsSaved": "Saved.",
     "about": "About Postloom",
     "version": "Version {{version}}",
@@ -234,18 +258,81 @@
       },
       "yahoo": {
         "label": "Yahoo Mail",
-        "hint": "Also AOL",
+        "hint": "@yahoo.com, @ymail.com",
         "appPasswordHelp": "Yahoo needs an app password. Open Account Info → Account Security → Generate app password, choose “Other app”, name it Postloom and paste it here."
       },
       "zoho": {
         "label": "Zoho Mail",
         "hint": "Zoho Workplace",
-        "appPasswordHelp": "Zoho needs an application-specific password. Open My Account → Security → App Passwords, generate one for Postloom and paste it here."
+        "appPasswordHelp": "Zoho needs an application-specific password. Open My Account → Security → App Passwords, generate one for Postloom and paste it here.",
+        "hostsLabel": "Your kind of Zoho account",
+        "hostsHelp": "If Zoho shows a different server name for your account, choose Show server details and type it there.",
+        "hosts": {
+          "personal": "Personal or free",
+          "business": "Paid plan with your own domain"
+        }
       },
       "icloud": {
         "label": "iCloud Mail",
         "hint": "@icloud.com, @me.com",
         "appPasswordHelp": "iCloud needs an app-specific password. Sign in at account.apple.com, open Sign-In and Security → App-Specific Passwords, create one and paste it here."
+      },
+      "aol": {
+        "label": "AOL Mail",
+        "hint": "@aol.com",
+        "appPasswordHelp": "AOL needs an app password, not your normal password. Create one in your AOL account's security settings and paste it here."
+      },
+      "fastmail": {
+        "label": "Fastmail",
+        "hint": "@fastmail.com or your own domain",
+        "appPasswordHelp": "Fastmail needs an app password, not your normal password. Create one in Fastmail's settings and paste it here. Fastmail's Basic plan doesn't allow app passwords."
+      },
+      "gmx": {
+        "label": "GMX",
+        "hint": "@gmx.com, @gmx.net, @gmx.de",
+        "secretHelp": "First switch on POP3 and IMAP access in GMX's email settings: without it GMX won't let apps send. Then enter your GMX password. If you use two-step sign-in, GMX needs an app-specific password instead.",
+        "hostsLabel": "Your GMX address ends in",
+        "hostsHelp": "GMX uses a different server for each.",
+        "hosts": {
+          "com": "@gmx.com",
+          "net": "@gmx.net or @gmx.de"
+        }
+      },
+      "brevo": {
+        "label": "Brevo",
+        "signInNameHelp": "Brevo calls this the “Login”. Copy it from Brevo: it may not be your own email address.",
+        "secretHelp": "Brevo calls this an “SMTP key”. It is not your Brevo password, and Brevo shows it in full only once."
+      },
+      "ses": {
+        "label": "Amazon SES",
+        "signInNameHelp": "Amazon SES calls this the “SMTP user name”.",
+        "secretHelp": "Amazon SES calls this the “SMTP password”. It is not your AWS password or secret access key, and it only works in the region it was made for."
+      },
+      "sendgrid": {
+        "label": "SendGrid",
+        "secretHelp": "SendGrid calls this an “API Key”. It must be allowed to send mail, and SendGrid shows it only once."
+      },
+      "mailgun": {
+        "label": "Mailgun",
+        "signInNameHelp": "Mailgun gives each domain its own sign-in name, which looks like an email address.",
+        "secretHelp": "Mailgun calls this the “SMTP password”. It is not the password you sign in to Mailgun with.",
+        "hosts": {
+          "us": "United States",
+          "eu": "Europe"
+        }
+      },
+      "postmark": {
+        "label": "Postmark",
+        "secretHelp": "Postmark calls this the “Server API Token” (not the Account API token). Sending from other apps must be switched on for that server in Postmark first."
+      },
+      "mailjet": {
+        "label": "Mailjet",
+        "signInNameHelp": "Mailjet calls this the “API Key”.",
+        "secretHelp": "Mailjet calls this the “Secret Key”. It is not your Mailjet password, and Mailjet shows it only once."
+      },
+      "resend": {
+        "label": "Resend",
+        "secretHelp": "Resend calls this an “API Key”."
       },
       "other": {
         "label": "Something else",
@@ -306,7 +393,68 @@
     "fixed": "{{name}} is working again",
     "usedBy": "Used by {{count}} sender",
     "usedBy_other": "Used by {{count}} senders",
-    "server": "{{host}}, port {{port}}"
+    "server": "{{host}}, port {{port}}",
+    "moreProviders": "More providers and sending services",
+    "groupMailboxes": "Email providers",
+    "groupServices": "Sending services",
+    "groupServicesHint": "For people who have their own domain, like you@yourcompany.com.",
+    "serviceNote": "{{provider}} sends emails for your own domain. You need an account with {{provider}}, and your domain must already be set up there. It can't send from a Gmail, Outlook or Yahoo address.",
+    "serviceNext": "Next: your key from {{provider}}",
+    "passwordNext": "Next: your {{provider}} password",
+    "serviceAddressLabel": "The address your emails come from",
+    "serviceAddressHint": "It must be on the domain you set up with {{provider}}.",
+    "keyLabel": "Key from {{provider}}",
+    "keyHint": "The key {{provider}} gives you for sending email.",
+    "keyMissing": "Enter the key first.",
+    "newKeyLabel": "New key from {{provider}}",
+    "keyRefused": "{{provider}} didn't accept the key. Check that you copied all of it and that the key is allowed to send email.",
+    "signInNameFrom": "Sign-in name from {{provider}}",
+    "signInNameHint": "{{provider}} shows it next to the key.",
+    "signInNameMissing": "Enter the sign-in name from {{provider}}.",
+    "serverChoiceLabel": "Where your {{provider}} account is",
+    "serverChoiceHint": "The region you chose when you set up {{provider}}.",
+    "serverChoiceOwn": "Another server",
+    "regionLabel": "Your {{provider}} region",
+    "regionHint": "The region code {{provider}} shows for your account, for example eu-west-1.",
+    "regionInvalid": "Enter the region code, for example eu-west-1. It has only small letters, numbers and dashes.",
+    "looksLike": "This looks like an address from {{provider}}.",
+    "useProvider": "Use {{provider}} settings",
+    "edit": {
+      "action": "Edit",
+      "title": "Edit {{name}}",
+      "nameLabel": "Name of this account",
+      "nameMissing": "Give the account a name.",
+      "signedIn": {
+        "google": "Signed in with Google as {{address}}. To use a different address, connect it as a new account.",
+        "microsoft": "Signed in with Microsoft as {{address}}. To use a different address, connect it as a new account."
+      },
+      "moveSenders": "Also change the {{count}} sender that sends from {{address}}",
+      "moveSenders_other": "Also change the {{count}} senders that send from {{address}}",
+      "moveSendersHint": "If you leave this unticked, they keep the old address, and your provider may refuse their emails.",
+      "limitLabel": "Most emails a day from this account",
+      "limitHint": "Leave empty to use the limit from Settings ({{limit}} a day).",
+      "limitPublished": "{{provider}} allows about {{preset}} a day.",
+      "limitOurs": "{{provider}} doesn't publish a number; Postloom keeps it to {{preset}} a day to be safe.",
+      "fromSettings": "From Settings",
+      "waitLabel": "Wait between emails, in seconds",
+      "waitHint": "Leave empty to use the wait from Settings ({{seconds}} seconds). Senders with their own wait keep it.",
+      "keepPassword": "Leave empty to keep the saved password.",
+      "keepKey": "Leave empty to keep the saved key.",
+      "passwordForNewServer": "Enter the password again. A saved password is never sent to a different server.",
+      "keyForNewServer": "Enter the key again. A saved key is never sent to a different server.",
+      "save": "Save changes",
+      "saved": "{{name}} saved",
+      "limitConfirmTitle": "Send up to {{limit}} emails a day?",
+      "limitConfirmPublished": "{{provider}}'s published limit is about {{preset}} emails a day for ordinary accounts.",
+      "limitConfirmOurs": "{{provider}} doesn't publish a daily limit. {{preset}} a day is Postloom's own cautious figure.",
+      "limitConfirmRisk": "If you send more than your account allows, {{provider}} may stop your emails or lock the account for a while. Only go higher if you know your account allows it.",
+      "limitConfirm": "Yes, allow {{limit}} a day",
+      "limitKeep": "Keep it at {{preset}}"
+    },
+    "fixTitleKey": "{{name}} stopped accepting the saved key",
+    "fixBodyKey": "It usually means the key was removed or replaced. Nothing is sent from this account until it's fixed.",
+    "fixMissingTitleKey": "{{name}} has no saved key",
+    "fixMissingBodyKey": "Enter the key so Postloom can send from this account."
   },
   "senders": {
     "title": "Senders & accounts",
@@ -355,6 +503,7 @@
     "fromApp": "From Settings (for every sender)",
     "limitFromAccount": "Set by the {{account}} account",
     "limitFromProvider": "{{provider}} allows about {{limit}} a day",
+    "limitFromPostloom": "Postloom keeps {{provider}} to {{limit}} a day to be safe",
     "limitFromApp": "From Settings (for every account)",
     "changeDelay": "Change for this sender",
     "useInherited": "Use the account's pace",
@@ -735,6 +884,10 @@
       "rows_other": "Rows {{rows}}",
       "andMore": "and {{count}} more",
       "leaveOut": "Leave these rows out",
+      "leftOffHelp": "Everyone else in the row still gets the email. If nobody in the row should get it, leave these rows out.",
+      "leftOffRow": "Row {{row}}: not sent to {{addresses}}",
+      "leftOffMore": "and {{count}} more row.",
+      "leftOffMore_other": "and {{count}} more rows.",
       "matchColumn": "Choose the column",
       "sendDuplicatesOnce": "Send only once to each address",
       "problems": {
@@ -744,13 +897,15 @@
         "noAddress_other": "{{count}} rows have no email address.",
         "invalidAddress": "{{count}} row has an email address that isn't valid.",
         "invalidAddress_other": "{{count}} rows have an email address that isn't valid.",
-        "overDailyLimit": "This is {{count}} emails, but this account can send only {{remaining}} more today.",
+        "overDailyLimit": "This is {{count}} emails, but this account can send only {{remaining}} more today ({{perDay}} a day). Sending them all takes about {{days}} days.",
         "emptyDetail": "“{{field}}” is empty for {{count}} person, so a gap will appear in their email.",
         "emptyDetail_other": "“{{field}}” is empty for {{count}} people, so a gap will appear in their emails.",
         "duplicate": "{{count}} row repeats an address from an earlier row.",
         "duplicate_other": "{{count}} rows repeat an address from earlier rows.",
         "doNotEmail": "{{count}} person is on your “Do not email” list and will be left out.",
         "doNotEmail_other": "{{count}} people are on your “Do not email” list and will be left out.",
+        "doNotEmailSome": "{{count}} row has an address on your “Do not email” list. Its email goes without that address.",
+        "doNotEmailSome_other": "{{count}} rows have an address on your “Do not email” list. Their emails go without those addresses.",
         "disabled": "{{count}} row isn't marked to send and will be left out.",
         "disabled_other": "{{count}} rows aren't marked to send and will be left out.",
         "largeSend": "Sending {{count}} emails will take a while. You can keep using your computer.",
@@ -763,7 +918,7 @@
         "attachmentOutside": "Some files come from a folder you haven't used before: {{folder}}",
         "attachmentOutside_other": "Some files come from folders you haven't used before, like {{folder}}"
       },
-      "overLimitHelp": "Leave out the rows over the limit and send them tomorrow, or raise the account's daily limit in Senders & accounts.",
+      "overLimitHelp": "You can still send: the send stops when it reaches the limit. On the last step you can choose to let Postloom carry on by itself the next day; otherwise it waits for you. You can also leave out the rows over the limit, or, if your account allows more, open Senders & accounts and choose Edit on the account to change its daily limit.",
       "previewTitle": "Preview each person's email",
       "person": "Person {{current}} of {{total}}",
       "previous": "Previous person",
@@ -796,7 +951,19 @@
       "countdown": "Sending in {{count}} second…",
       "countdown_other": "Sending in {{count}} seconds…",
       "cancel": "Don't send yet",
-      "countdownAnnounce": "Sending starts in {{count}} seconds. Press Don't send yet to stop it."
+      "countdownAnnounce": "Sending starts in {{count}} seconds. Press Don't send yet to stop it.",
+      "later": "Send later",
+      "laterTitle": "When should it start?",
+      "laterNeeds": "Your computer must be on and awake, and Postloom running, at that time. If it isn't, nothing is sent and Postloom asks you what to do when you next open it.",
+      "schedule": "Schedule this send",
+      "notLater": "Don't schedule",
+      "overToday": "This account can send {{remaining}} more today, so {{remaining}} of the {{count}} go out today and the send then pauses at the daily limit.",
+      "overTodayNone": "This account has reached its daily limit for today, so nothing goes out until tomorrow.",
+      "overFirstDay": "This account can send {{perDay}} a day, so the {{count}} emails take about {{days}} days.",
+      "carryOn": "Carry on by itself the next day",
+      "carryOnHelpOver": "Postloom starts again at the same time each day until everyone has their email: about {{days}} days. Your computer must be on and awake, with Postloom running.",
+      "carryOnHelp": "If this account reaches its daily limit, Postloom starts again at the same time the next day. Your computer must be on and awake, with Postloom running.",
+      "carryOnOff": "Without this, the send pauses at the limit and waits for you to carry on."
     }
   },
   "progress": {
@@ -823,11 +990,20 @@
     },
     "paused": {
       "user": "Paused. Nothing more is sent until you carry on.",
-      "dailyLimit": "Paused: this account has reached its daily limit. Carry on tomorrow, or raise the limit in Senders & accounts.",
-      "auth": "Paused: your email provider stopped accepting the password. Update it in Senders & accounts, then carry on.",
+      "dailyLimit": "Paused: this account has reached its daily limit. Carry on tomorrow. If your account allows more, open Senders & accounts, choose Edit on the account and change its daily limit, then carry on.",
+      "auth": "Paused: your email provider stopped accepting the password or key. Update it in Senders & accounts, then carry on.",
       "connection": "Paused: Postloom couldn't reach your email provider. Check your internet connection, then carry on.",
       "interrupted": "Postloom closed while sending. Check the emails below that may or may not have gone out, then carry on.",
-      "sleep": "Paused while the computer was asleep. Sending carries on when it wakes up."
+      "sleep": "Paused while the computer was asleep. Sending carries on when it wakes up.",
+      "providerLimit": "Paused: your email provider says you've reached its own sending limit. This is the provider's limit, not Postloom's daily limit. Nobody was marked as failed: everyone not yet emailed is still waiting. Carry on later (tomorrow, if it's a daily limit).",
+      "smtpOff": "Paused: your email provider has switched off sending from apps like Postloom for this mailbox. If it's a work or school account, ask your IT team to turn on \"Authenticated SMTP\" for it, then carry on.",
+      "signInBlocked": "Paused: your workplace's security settings stopped Postloom signing in. Ask your IT team to let this app send email from your mailbox, then carry on.",
+      "senderRefused": "Paused: your email provider won't send from this sender's From address. Use the address you signed in with, or confirm the address with your provider, then carry on.",
+      "sandbox": "Paused: your sending service refused an address it hasn't confirmed. Your account there is probably still in test mode (a \"sandbox\"), which only sends to addresses you've confirmed with the service. Ask the service to switch on full sending, then carry on. The person it refused is listed below.",
+      "accountBlocked": "Paused: your email provider has blocked this account from sending, usually because it suspects spam. Open your email on the web to look for a warning, or contact your provider, then carry on.",
+      "ownMailboxFull": "Paused: your own mailbox is full, so your email provider won't send anything. Delete some old emails or get more storage, then carry on.",
+      "refused": "Paused: your email provider refused several emails in a row as spam or against its rules. Sending more could get your account blocked. Try again later or ask your provider why, then carry on.",
+      "changed": "On hold: this send was set to start by itself, but something it uses has changed since then: the sender's From address or email account, or a file it attaches. Nothing was sent. Check the sender and the files, then carry on."
     },
     "stopped": "Stopped. {{count}} person hasn't been emailed yet.",
     "stopped_other": "Stopped. {{count}} people haven't been emailed yet.",
@@ -846,6 +1022,10 @@
     "why": "Why",
     "reasons": {
       "rejected": "Their email provider refused it (the address may not exist).",
+      "policy": "Refused as spam or against the email provider's rules.",
+      "mailboxFull": "Their mailbox is full.",
+      "noSuchPerson": "The address doesn't exist or can't receive email.",
+      "sandbox": "Your sending service is in test mode and hasn't confirmed this address.",
       "temporary": "Their email provider kept saying “try later”.",
       "invalid": "The email couldn't be made (a line break in an address?).",
       "template": "The email couldn't be made from the template.",
@@ -864,7 +1044,97 @@
     "unfinishedBody": "“{{template}}” to {{file}}: {{count}} left to send.",
     "open": "Open",
     "exportReport": "Save a report",
-    "reportSaved": "Report saved as {{file}}."
+    "reportSaved": "Report saved as {{file}}.",
+    "openAccounts": "Open Senders & accounts",
+    "findTitle": "Has someone asked not to be emailed?",
+    "findBody": "Find them in this send and add them to your “Do not email” list. They won't get anything more from this send, or from any later one.",
+    "findOpenList": "Open the “Do not email” list",
+    "findLabel": "Part of their email address",
+    "findResults": "People found in this send",
+    "findNone": "Nobody in this send has “{{query}}” in their address.",
+    "findCount": "{{count}} person found.",
+    "findCount_other": "{{count}} people found.",
+    "findMany": "Showing the first {{count}}. Type more of the address to narrow it down.",
+    "what": "What happened",
+    "personStatus": {
+      "pending": "Not sent yet",
+      "sending": "Being sent now",
+      "sent": "Sent",
+      "failed": "Couldn't send",
+      "skipped": "Left out",
+      "uncertain": "May or may not have been sent"
+    }
+  },
+  "unsubscribe": {
+    "title": "A way to stop these emails",
+    "switch": "Tell people how to stop these emails",
+    "switchHint": "Adds a small last line to every email from this template.",
+    "textLabel": "The line",
+    "textHint": "Plain words, on one line. Empty it to use the usual wording. Open Preview to see it.",
+    "defaultText": "If you'd rather not get these emails, reply to this email to tell me and I won't email you again.",
+    "howReply": "People ask by replying to you. Postloom doesn't read your mailbox, so it can't take anyone off for you.",
+    "howList": "When someone asks, add them to your <list>“Do not email” list</list>. Postloom then never sends to them again.",
+    "howButton": "Some mail programs show their own “Unsubscribe” button. It writes an email with the subject “Unsubscribe” to {{address}}.",
+    "howButtonNoSender": "Some mail programs show their own “Unsubscribe” button. It writes an email with the subject “Unsubscribe” to the sender's reply address."
+  },
+  "doNotEmail": {
+    "title": "“Do not email” list",
+    "intro": "Postloom never sends to the addresses on this list, whichever list or template you use. Capital letters don't matter.",
+    "settingsBody": "People who asked not to be emailed, and addresses that don't work. Postloom never sends to anyone on this list.",
+    "open": "Open the list",
+    "countNone": "Nobody is on the list.",
+    "count": "{{formatted}} address is on the list.",
+    "count_other": "{{formatted}} addresses are on the list.",
+    "addTitle": "Add people",
+    "addresses": "Email addresses",
+    "addressesHint": "Type one address, or paste as many as you like: one per line, or with commas or spaces between them. “Name <address>” works too.",
+    "tooMuch": "That's too much to add in one go. Add it in smaller parts (about 3,000 addresses at a time).",
+    "reason": "Why (optional)",
+    "reasonHint": "A note for yourself, such as “Asked to stop” or “Address doesn't work”.",
+    "add": "Add to the list",
+    "added": "{{count}} address added to the list.",
+    "added_other": "{{count}} addresses added to the list.",
+    "alreadyThere": "{{count}} was already on the list.",
+    "alreadyThere_other": "{{count}} were already on the list.",
+    "notValid": "{{count}} wasn't an email address, so it wasn't added:",
+    "notValid_other": "{{count}} weren't email addresses, so they weren't added:",
+    "andMore": "and {{count}} more.",
+    "andMore_other": "and {{count}} more.",
+    "nothingFound": "Postloom couldn't find an email address in that. Check it and try again.",
+    "listTitle": "On the list",
+    "search": "Search the list",
+    "searchPlaceholder": "Part of an address or a note",
+    "address": "Address",
+    "why": "Why",
+    "addedOn": "Added",
+    "actions": "Take off the list",
+    "noReason": "No note",
+    "remove": "Take off the list",
+    "removeLabel": "Take {{email}} off the list",
+    "removeTitle": "Take this person off the list?",
+    "removeBody": "Postloom will be able to email {{email}} again, starting with your next send. Only do this if they're happy to hear from you.",
+    "removeConfirm": "Take off the list",
+    "keep": "Keep on the list",
+    "removed": "{{email}} was taken off the list. Postloom can email them again.",
+    "emptyTitle": "Nobody is on the list yet",
+    "emptyBody": "When someone asks you not to email them, add their address above. Postloom will leave them out of every send.",
+    "noMatches": "Nothing on the list matches “{{query}}”.",
+    "showing": "Showing {{first}} to {{last}} of {{total}}",
+    "pages": "Pages of the list",
+    "page": {
+      "previous": "Previous page",
+      "next": "Next page",
+      "first": "First page",
+      "last": "Last page",
+      "number": "Page {{page}}"
+    },
+    "column": "“Do not email” list",
+    "onList": "On your “Do not email” list",
+    "stop": "Don't email again",
+    "stopLabel": "Don't email {{who}} again",
+    "stopTitle": "Stop emailing this person?",
+    "stopBody": "Postloom will add {{who}} to your “Do not email” list and never send to them again, in this send or any other. You can take them off the list in Settings.",
+    "stopBodyMany": "Postloom will add these addresses to your “Do not email” list and never send to them again, in this send or any other. You can take them off the list in Settings."
   },
   "history": {
     "title": "History",
@@ -887,7 +1157,13 @@
       "stopped": "Stopped",
       "finished": "Finished"
     },
-    "open": "Open {{template}} from {{when}}"
+    "open": "Open {{template}} from {{when}}",
+    "schedules": {
+      "scheduled": "Scheduled",
+      "carryingOn": "Carrying on tomorrow",
+      "missed": "Missed",
+      "onHold": "On hold"
+    }
   },
   "help": {
     "title": "Help",
@@ -967,5 +1243,67 @@
       "useSignIn": "← Sign in with Microsoft instead",
       "signedInWith": "Signed in with Microsoft"
     }
+  },
+  "schedule": {
+    "date": "Date",
+    "time": "Time",
+    "zone": "Times are as on this computer's clock ({{zone}}).",
+    "zoneOther": "Times are in {{zone}} time, where this send was scheduled.",
+    "startsAt": "It will start on {{when}}.",
+    "skipped": "The clocks go forward then, so that time doesn't happen. It will start at the next minute that does: {{when}}.",
+    "repeated": "The clocks go back then, so that time happens twice. It will start the first time: {{when}}.",
+    "problems": {
+      "past": "That time has already passed. Pick a time that is still to come.",
+      "tooFar": "That is more than 30 days away. Pick a time within the next 30 days.",
+      "invalid": "That date or time doesn't exist. Pick another one."
+    },
+    "here": "{{when}} ({{here}} on this computer)",
+    "homeTitle": "Scheduled sends",
+    "cardTitle": "{{template}} to {{file}}",
+    "people": "{{count}} email from {{sender}}",
+    "people_other": "{{count}} emails from {{sender}}",
+    "state": {
+      "scheduled": "Scheduled for {{when}}.",
+      "carryingOn": "{{sent}} sent so far. The other {{left}} go out on {{when}}.",
+      "missed": "This was due on {{when}}, but it didn't start: the computer was off or asleep, or Postloom wasn't running. Nothing was sent.",
+      "onHold": "On hold. This send was about to start by itself, but something it uses has changed. Nothing was sent."
+    },
+    "needs": "Your computer must be on and awake, and Postloom running, at that time.",
+    "carriesOn": "If it reaches the daily limit, it carries on by itself the next day at the same time.",
+    "carriesOnNot": "If it reaches the daily limit, it pauses and waits for you.",
+    "sendNow": "Send now",
+    "changeTime": "Change the time",
+    "newTime": "Pick a new time",
+    "cancel": "Cancel this send",
+    "dontSend": "Don't send",
+    "dontCarryOn": "Don't carry on by itself",
+    "doCarryOn": "Carry on by itself",
+    "open": "Open",
+    "changeTitle": "Change the time",
+    "saveTime": "Save the new time",
+    "keepTime": "Keep the time",
+    "held": {
+      "checking": "Checking what changed…",
+      "sender": "The sender's From address or email account has changed since you scheduled this send. Check the sender in Senders & accounts. If the change is what you want, send now.",
+      "files": "A file to attach is missing, private or too big for row {{rows}}. Put the file back, then check again. Or send to the others: that person gets no email and is listed as not sent.",
+      "files_other": "Files to attach are missing, private or too big for rows {{rows}}. Put the files back, then check again. Or send to the others: those people get no email and are listed as not sent.",
+      "filesMore": "{{rows}} and {{count}} more",
+      "nothing": "Everything this send uses looks right now. You can send it.",
+      "checkAgain": "I've fixed it, check again",
+      "sendAnyway": "Send now",
+      "sendOthers": "Send to the others",
+      "openSenders": "Open Senders & accounts"
+    }
+  },
+  "signInStart": {
+    "label": "Open Postloom when I sign in to this computer",
+    "hint": "So scheduled sends can go out without you opening Postloom first. It starts out of sight, and closes again by itself when nothing is scheduled.",
+    "offerHint": "Scheduled sends only go out while Postloom is running. With this on, you don't have to remember to open it. You can switch it off in Settings at any time.",
+    "needsApproval": "macOS wants you to allow this first. Open System Settings, choose General, then Login Items, and switch Postloom on.",
+    "openLoginItems": "Open Login Items",
+    "storeBody": "This copy of Postloom came from the Microsoft Store, so Windows keeps this switch. Open Windows Settings, choose Apps, then Startup, and switch Postloom on. Postloom can't see whether it is on.",
+    "storeWindow": "Started this way, Postloom opens its window when you sign in.",
+    "openWindowsStartup": "Open Windows startup settings",
+    "failed": "Postloom couldn't change this. Nothing was changed."
   }
 }

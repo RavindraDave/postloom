@@ -4,8 +4,8 @@ import { PROVIDER_PRESETS } from '@postloom/core';
 import { IconAlertTriangle } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { errorKey } from '../api/ipc';
 import { useUpdateAccount } from '../api/queries';
+import { connectErrorText, secretHelp } from './ConnectAccountForm';
 
 interface FixPasswordFormProps {
   account: EmailAccountInfo;
@@ -37,15 +37,13 @@ export function FixPasswordForm({ account, onFixed }: FixPasswordFormProps) {
       <Stack gap="sm">
         <PasswordInput
           label={
-            preset.needsAppPassword
-              ? t('accounts.newAppPasswordLabel')
-              : t('accounts.newPasswordLabel')
+            preset.secret === 'key'
+              ? t('accounts.newKeyLabel', { provider: t(`accounts.providers.${preset.id}.label`) })
+              : preset.secret === 'appPassword'
+                ? t('accounts.newAppPasswordLabel')
+                : t('accounts.newPasswordLabel')
           }
-          description={
-            preset.needsAppPassword
-              ? t(`accounts.providers.${account.provider}.appPasswordHelp`)
-              : undefined
-          }
+          description={preset.id === 'other' ? undefined : secretHelp(t, preset)}
           autoComplete="off"
           value={password}
           onChange={(event) => {
@@ -54,7 +52,7 @@ export function FixPasswordForm({ account, onFixed }: FixPasswordFormProps) {
         />
         {failure && (
           <Alert color="red" icon={<IconAlertTriangle />} role="alert">
-            {t(errorKey(failure))}
+            {connectErrorText(t, failure, preset)}
           </Alert>
         )}
         <Group>

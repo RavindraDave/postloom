@@ -29,6 +29,7 @@ const gmail = {
   port: 587,
   security: 'starttls' as const,
   username: 'office@example.com',
+  address: 'office@example.com',
   password: 'abcd efgh ijkl mnop',
 };
 
@@ -153,6 +154,254 @@ describe('email accounts', () => {
 
     await handlers['accounts:sendTestEmail']({ id, to: 'friend@example.com' });
     expect(send.mock.calls[1]?.[1].to).toEqual(['friend@example.com']);
+  });
+
+  it('keeps the sending address apart from a sign-in name like "apikey"', async () => {
+    const account = await handlers['accounts:create']({
+      name: 'Newsletters',
+      provider: 'sendgrid',
+      host: 'smtp.sendgrid.net',
+      port: 587,
+      security: 'starttls',
+      username: 'apikey',
+      address: 'hello@brightlane.example',
+      password: 'a-secret-key',
+    });
+    expect(account).toMatchObject({ username: 'apikey', address: 'hello@brightlane.example' });
+    // Signs in with the name, and stores the key exactly as a password is stored.
+    expect(verify).toHaveBeenCalledWith(
+      expect.objectContaining({ username: 'apikey', password: 'a-secret-key' }),
+    );
+    const cipher = await repos.accounts.getSecret(account.id);
+    expect(new TextDecoder().decode(cipher ?? new Uint8Array())).toBe('sealed:a-secret-key');
+    expect(JSON.stringify(await handlers['accounts:list'](undefined))).not.toContain(
+      'a-secret-key',
+    );
+
+    expect(await handlers['accounts:sendTestEmail']({ id: account.id })).toEqual({
+      sentTo: 'hello@brightlane.example',
+    });
+    const [config, email] = send.mock.calls[0] ?? [];
+    expect(config).toMatchObject({ username: 'apikey', password: 'a-secret-key' });
+    expect(email).toMatchObject({
+      to: ['hello@brightlane.example'],
+      from: { address: 'hello@brightlane.example' },
+    });
+  });
+
+  it('sends from the sign-in name on an account saved before addresses were kept', async () => {
+    // What migration 0007 leaves for an older account: no address of its own.
+    const old = await repos.accounts.create({
+      name: 'Older account',
+      provider: 'other',
+      host: 'mail.example.com',
+      port: 465,
+      security: 'tls',
+      username: 'me@example.com',
+      dailyLimit: null,
+      delayMs: null,
+    });
+    await repos.accounts.setSecret(old.id, new TextEncoder().encode('sealed:pw'));
+    const [listed] = await handlers['accounts:list'](undefined);
+    expect(listed).toMatchObject({ username: 'me@example.com', address: 'me@example.com' });
+    expect(await handlers['accounts:sendTestEmail']({ id: old.id })).toEqual({
+      sentTo: 'me@example.com',
+    });
+  });
+
+  describe('editing', () => {
+    it('changes the name, limit and wait without signing in again', async () => {
+      const { id } = await handlers['accounts:create'](gmail);
+      verify.mockClear();
+      const edited = await handlers['accounts:update']({
+        id,
+        name: 'Front desk',
+        dailyLimit: 200,
+        delayMs: 5000,
+      });
+      expect(edited).toMatchObject({ name: 'Front desk', dailyLimit: 200, delayMs: 5000 });
+      expect(verify).not.toHaveBeenCalled();
+      // Emptied again: back to the setting from Settings.
+      expect(
+        await handlers['accounts:update']({ id, dailyLimit: null, delayMs: null }),
+      ).toMatchObject({ dailyLimit: null, delayMs: null });
+    });
+
+    it('never sends the saved password to a different server', async () => {
+      const { id } = await handlers['accounts:create'](gmail);
+      verify.mockClear();
+      await expect(
+        handlers['accounts:update']({ id, host: 'smtp.elsewhere.example' }),
+      ).rejects.toMatchObject({
+        code: 'VALIDATION_FAILED',
+        messageKey: 'errors.passwordNeededForNewServer',
+      });
+      expect(verify).not.toHaveBeenCalled();
+      expect((await repos.accounts.get(id)).host).toBe('smtp.gmail.com');
+
+      // Typed again, it is checked against the new server before anything is saved.
+      verify.mockRejectedValueOnce(
+        new AppError({ code: 'EMAIL_AUTH_FAILED', messageKey: 'errors.emailAuthFailed' }),
+      );
+      await expect(
+        handlers['accounts:update']({
+          id,
+          host: 'smtp.elsewhere.example',
+          password: 'typed again',
+        }),
+      ).rejects.toMatchObject({ code: 'EMAIL_AUTH_FAILED' });
+      expect((await repos.accounts.get(id)).host).toBe('smtp.gmail.com');
+
+      await handlers['accounts:update']({
+        id,
+        host: 'smtp.elsewhere.example',
+        password: 'typed again',
+      });
+      expect(verify).toHaveBeenLastCalledWith(
+        expect.objectContaining({ host: 'smtp.elsewhere.example', password: 'typed again' }),
+      );
+      expect((await repos.accounts.get(id)).host).toBe('smtp.elsewhere.example');
+      // The same server written differently is not a different server.
+      verify.mockClear();
+      await handlers['accounts:update']({ id, host: 'SMTP.Elsewhere.Example', name: 'Same' });
+      expect(verify).not.toHaveBeenCalled();
+    });
+
+    it('checks a new sign-in name on the same server with the saved password', async () => {
+      const { id } = await handlers['accounts:create'](gmail);
+      verify.mockClear();
+      verify.mockRejectedValueOnce(
+        new AppError({ code: 'EMAIL_AUTH_FAILED', messageKey: 'errors.emailAuthFailed' }),
+      );
+      await expect(
+        handlers['accounts:update']({ id, username: 'wrong@example.com' }),
+      ).rejects.toMatchObject({ code: 'EMAIL_AUTH_FAILED' });
+      expect((await repos.accounts.get(id)).username).toBe('office@example.com');
+
+      await handlers['accounts:update']({ id, username: 'frontdesk@example.com' });
+      expect(verify).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          host: 'smtp.gmail.com',
+          username: 'frontdesk@example.com',
+          password: gmail.password,
+        }),
+      );
+    });
+
+    it('moves the senders on the old address when asked, and leaves the others', async () => {
+      const { id } = await handlers['accounts:create'](gmail);
+      const sender = (fromAddress: string) =>
+        handlers['senders:create']({
+          name: fromAddress,
+          emailAccountId: id,
+          fromName: 'Asha',
+          fromAddress,
+        });
+      const main = await sender('office@example.com');
+      const alias = await sender('billing@example.com');
+      verify.mockClear();
+
+      // Left unticked: the senders keep the old address.
+      await handlers['accounts:update']({ id, address: 'hello@example.com' });
+      expect((await repos.senders.get(main.id)).fromAddress).toBe('office@example.com');
+      await handlers['accounts:update']({ id, address: 'office@example.com' });
+
+      const edited = await handlers['accounts:update']({
+        id,
+        address: 'hello@example.com',
+        updateSenderAddresses: true,
+      });
+      expect(edited.address).toBe('hello@example.com');
+      expect((await repos.senders.get(main.id)).fromAddress).toBe('hello@example.com');
+      expect((await repos.senders.get(alias.id)).fromAddress).toBe('billing@example.com');
+      // The address is not part of signing in.
+      expect(verify).not.toHaveBeenCalled();
+      expect(await handlers['accounts:sendTestEmail']({ id })).toEqual({
+        sentTo: 'hello@example.com',
+      });
+    });
+
+    it('lets a limit pass the provider’s figure only once that is confirmed', async () => {
+      const { id } = await handlers['accounts:create'](gmail);
+      const sender = await handlers['senders:create']({
+        name: 'Office',
+        emailAccountId: id,
+        fromName: 'Asha',
+        fromAddress: 'office@example.com',
+      });
+      const effective = async () =>
+        (await handlers['senders:list'](undefined)).find((s) => s.id === sender.id)?.effective
+          .dailyLimit;
+
+      // Gmail's figure is 500. Asking for more without confirming is refused, and nothing changes.
+      await expect(handlers['accounts:update']({ id, dailyLimit: 2000 })).rejects.toMatchObject({
+        code: 'VALIDATION_FAILED',
+        messageKey: 'errors.limitNeedsConfirmation',
+      });
+      expect((await repos.accounts.get(id)).dailyLimit).toBeNull();
+      expect(await effective()).toEqual({ value: 450, source: 'app' });
+
+      // Up to the figure needs no confirmation.
+      await handlers['accounts:update']({ id, dailyLimit: 500 });
+      expect(await effective()).toEqual({ value: 500, source: 'account' });
+
+      const raised = await handlers['accounts:update']({
+        id,
+        dailyLimit: 2000,
+        confirmLimitAboveProvider: true,
+      });
+      expect(raised).toMatchObject({ dailyLimit: 2000, limitAboveProviderConfirmed: true });
+      expect(await effective()).toEqual({ value: 2000, source: 'account' });
+
+      // Lower again is covered by what was confirmed; higher still asks again.
+      await handlers['accounts:update']({ id, dailyLimit: 1500 });
+      expect(await effective()).toEqual({ value: 1500, source: 'account' });
+      await expect(handlers['accounts:update']({ id, dailyLimit: 5000 })).rejects.toMatchObject({
+        messageKey: 'errors.limitNeedsConfirmation',
+      });
+      expect(await effective()).toEqual({ value: 1500, source: 'account' });
+    });
+
+    it('keeps the provider’s figure as the ceiling for a high limit nobody confirmed', async () => {
+      // Written straight to the database (a restored backup, an older version): no confirmation recorded.
+      const account = await repos.accounts.create({
+        name: 'Unconfirmed',
+        provider: 'gmail',
+        host: 'smtp.gmail.com',
+        port: 587,
+        security: 'starttls',
+        username: 'x@example.com',
+        dailyLimit: 9000,
+        delayMs: null,
+      });
+      await handlers['senders:create']({
+        name: 'X',
+        emailAccountId: account.id,
+        fromName: 'X',
+        fromAddress: 'x@example.com',
+      });
+      const [listed] = await handlers['accounts:list'](undefined);
+      expect(listed).toMatchObject({ dailyLimit: 9000, limitAboveProviderConfirmed: false });
+      const [sender] = await handlers['senders:list'](undefined);
+      expect(sender?.effective.dailyLimit).toEqual({ value: 500, source: 'provider' });
+      // Connecting can't sneak one in either.
+      const created = await handlers['accounts:create']({ ...gmail, dailyLimit: 9000 });
+      expect(created.limitAboveProviderConfirmed).toBe(false);
+    });
+
+    it('forgets a confirmation when the account is removed', async () => {
+      const { id } = await handlers['accounts:create'](gmail);
+      await handlers['accounts:update']({ id, dailyLimit: 2000, confirmLimitAboveProvider: true });
+      expect(JSON.stringify(await repos.settings.all())).toContain(id);
+      await handlers['accounts:delete']({ id });
+      expect(JSON.stringify(await repos.settings.all())).not.toContain(id);
+    });
+
+    it('needs no confirmation where the provider has no figure', async () => {
+      const { id } = await handlers['accounts:create']({ ...gmail, provider: 'other' });
+      const edited = await handlers['accounts:update']({ id, dailyLimit: 20_000 });
+      expect(edited).toMatchObject({ dailyLimit: 20_000, limitAboveProviderConfirmed: false });
+    });
   });
 
   it('explains when the saved password is missing', async () => {

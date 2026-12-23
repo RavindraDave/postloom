@@ -8,7 +8,23 @@
 export type Id = string;
 export type IsoDateTime = string;
 
-export type ProviderId = 'gmail' | 'outlook' | 'yahoo' | 'zoho' | 'icloud' | 'other';
+export type ProviderId =
+  | 'gmail'
+  | 'outlook'
+  | 'yahoo'
+  | 'zoho'
+  | 'icloud'
+  | 'aol'
+  | 'fastmail'
+  | 'gmx'
+  | 'brevo'
+  | 'ses'
+  | 'sendgrid'
+  | 'mailgun'
+  | 'postmark'
+  | 'mailjet'
+  | 'resend'
+  | 'other';
 export type ConnectionSecurity = 'tls' | 'starttls';
 /**
  * How an account signs in: a (app) password over SMTP, or the provider's own
@@ -25,7 +41,10 @@ export interface EmailAccount {
   host: string;
   port: number;
   security: ConnectionSecurity;
+  /** What signs in to the server: usually the address, sometimes a name or fixed word from the service. */
   username: string;
+  /** The email address this account sends from. */
+  address: string;
   auth: AccountAuth;
   /** Whether a password/app password (or sign-in token) is stored in the OS keychain for this account. */
   hasSecret: boolean;

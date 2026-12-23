@@ -109,3 +109,41 @@ describe('templates', () => {
     expect(preview.html).toContain('Hi');
   });
 });
+
+describe('opening at sign-in', () => {
+  it('is not offered unless the app was given the computer\u2019s way of doing it', async () => {
+    expect(await handlers['app:signInStart'](undefined)).toEqual({ how: 'unavailable' });
+    expect(await handlers['app:setSignInStart']({ on: true })).toEqual({ how: 'unavailable' });
+    expect(await handlers['app:openStartupSettings'](undefined)).toEqual({ ok: true });
+  });
+
+  it('passes the person\u2019s choice on and answers with what the computer says', async () => {
+    const calls: string[] = [];
+    let on = false;
+    const state = () => ({ how: 'switch' as const, on, needsApproval: false });
+    const withSwitch = createHandlers({
+      appInfo: { name: 'Postloom', version: '0.1.0', platform: 'linux' },
+      repos,
+      vault: fakeVault(),
+      signInStart: {
+        state: () => Promise.resolve(state()),
+        set: (value) => {
+          calls.push(`set ${String(value)}`);
+          on = value;
+          return Promise.resolve(state());
+        },
+        reapply: () => Promise.resolve(),
+        openSystemSettings: () => {
+          calls.push('settings');
+          return Promise.resolve();
+        },
+      },
+    });
+    expect(await withSwitch['app:signInStart'](undefined)).toEqual(state());
+    expect(calls).toEqual([]);
+    expect(await withSwitch['app:setSignInStart']({ on: true })).toMatchObject({ on: true });
+    expect(await withSwitch['app:signInStart'](undefined)).toMatchObject({ on: true });
+    await withSwitch['app:openStartupSettings'](undefined);
+    expect(calls).toEqual(['set true', 'settings']);
+  });
+});

@@ -19,6 +19,7 @@ import { errorKey } from '../api/ipc';
 import {
   useAppInfo,
   useCheckForUpdate,
+  useDoNotEmailCount,
   useOpenDownloadPage,
   usePreferences,
   useUpdatePreferences,
@@ -104,6 +105,8 @@ export function SettingsPage() {
             <SendingDefaults preferences={preferences.data} onChange={change} />
           </Paper>
 
+          <DoNotEmailCard />
+
           <DataSettings
             historyDays={preferences.data.historyDays}
             onHistoryDays={(historyDays) => {
@@ -120,6 +123,35 @@ export function SettingsPage() {
         </>
       )}
     </Stack>
+  );
+}
+
+/** Settings → "Do not email" list: how many are on it, and the way in. */
+function DoNotEmailCard() {
+  const { t, i18n } = useTranslation();
+  const count = useDoNotEmailCount();
+  return (
+    <Paper withBorder radius="lg" p="lg">
+      <Stack gap="sm" align="flex-start">
+        <Title order={2} size="h3">
+          {t('doNotEmail.title')}
+        </Title>
+        <Text c="var(--pl-ink-soft)">{t('doNotEmail.settingsBody')}</Text>
+        {count.data !== undefined && (
+          <Text fw={600}>
+            {count.data === 0
+              ? t('doNotEmail.countNone')
+              : t('doNotEmail.count', {
+                  count: count.data,
+                  formatted: new Intl.NumberFormat(i18n.language).format(count.data),
+                })}
+          </Text>
+        )}
+        <Button component={Link} to="/settings/do-not-email" variant="default">
+          {t('doNotEmail.open')}
+        </Button>
+      </Stack>
+    </Paper>
   );
 }
 

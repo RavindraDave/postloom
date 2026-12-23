@@ -82,7 +82,7 @@
   },
   "connect-other": {
     "title": "Other email providers",
-    "summary": "Yahoo, Zoho, iCloud and your own company mail server.",
+    "summary": "Yahoo, Zoho, iCloud, AOL, Fastmail, GMX, sending services and your own company mail server.",
     "sections": [
       {
         "heading": "What you need",
@@ -91,9 +91,25 @@
         ]
       },
       {
+        "heading": "Sending services",
+        "body": [
+          "A sending service is a company that sends email for your own domain, such as Brevo, Amazon SES, SendGrid, Mailgun, Postmark, Mailjet or Resend. Choose More providers and sending services to find them.",
+          "You need an account with the service, and your domain must already be set up there. A sending service can't send from a Gmail, Outlook or Yahoo address.",
+          "Instead of a password the service gives you a key, and sometimes a sign-in name to go with it. Postloom says what each service calls them. The address your emails come from is asked for separately, and must be on the domain you set up with the service.",
+          "How many emails a sending service allows in a day depends on your plan, so Postloom uses the daily limit from Settings. Check what your plan allows before a large send."
+        ]
+      },
+      {
         "heading": "Security",
         "body": [
           "Postloom only connects over an encrypted connection (port 465, or 587 with STARTTLS) and checks the server's certificate. If your provider only offers an unencrypted connection, Postloom won't use it: your password would travel in plain view."
+        ]
+      },
+      {
+        "heading": "Changing an account later",
+        "body": [
+          "In Senders & accounts, choose Edit on the account. You can change its name, the address it sends from, its daily limit, the wait between emails and its server details.",
+          "Postloom signs in again before saving anything that affects signing in. If you change the server, enter the password or key again: a saved one is never sent to a different server. Accounts signed in with Google or Microsoft keep their address and server."
         ]
       }
     ]
@@ -167,9 +183,36 @@
         ]
       },
       {
+        "heading": "Sending later",
+        "body": [
+          "On the last step, choose Send later to pick a date and time, up to 30 days ahead. The time is as this computer's clock shows it; the time zone is named under the picker.",
+          "Your computer must be on and awake, and Postloom running, at that time. Postloom doesn't work while it is closed and doesn't wake your computer.",
+          "Until it starts, the send is on Home under Scheduled sends. There you can Send now, Change the time or Cancel this send.",
+          "If the time passes by more than 10 minutes without Postloom running, the send is missed. Nothing is sent, and Postloom asks what to do when you next open it: Send now, Pick a new time or Don't send.",
+          "If the sender or a file to attach changed since you scheduled it, the send is put on hold instead of starting. Postloom says what changed, and which rows, so you can put it right or send anyway.",
+          "After a backup is restored, scheduled sends in it ask before sending, because they may already have gone out."
+        ]
+      },
+      {
         "heading": "Automatic pauses",
         "body": [
-          "Sending pauses on its own at your daily limit, if your provider stops accepting the password, if the internet connection drops, or when the computer goes to sleep. The progress page says why, and Carry on sending continues where it stopped."
+          "Sending pauses on its own at your daily limit, if your provider stops accepting the password or key, if the internet connection drops, or when the computer goes to sleep. The progress page says why, and Carry on sending continues where it stopped."
+        ]
+      },
+      {
+        "heading": "Lists longer than the daily limit",
+        "body": [
+          "You can send a list that is longer than your daily limit. The Check step says how many go today and about how many days it takes.",
+          "On the last step, tick Carry on by itself the next day to have Postloom start again at the same time each day until everyone has their email. The computer must be on and awake, with Postloom running, each time.",
+          "Without the tick, the send pauses at the limit and waits for you to choose Carry on sending. You can switch carrying on off again on the send's page or on Home."
+        ]
+      },
+      {
+        "heading": "Changing the daily limit",
+        "body": [
+          "Each account sends up to the daily limit from Settings, and never more than its provider usually allows. To change it for one account, open Senders & accounts, choose Edit on the account and set Most emails a day from this account.",
+          "If you ask for more than the provider's usual figure, Postloom shows that figure and asks you to confirm. Only go higher if you know your account allows it, for example on a work plan: sending more than your account allows can get it locked for a while.",
+          "A send that paused at the limit uses the new limit when you choose Carry on sending."
         ]
       },
       {
@@ -200,6 +243,60 @@
         "heading": "Reports",
         "body": [
           "Save a report makes a spreadsheet (CSV) of everyone in the send, for your records."
+        ]
+      }
+    ]
+  },
+  "do-not-email": {
+    "title": "The “Do not email” list",
+    "summary": "People Postloom never sends to: adding them, taking them off, and what happens during a send.",
+    "sections": [
+      {
+        "heading": "What it is",
+        "body": [
+          "The “Do not email” list holds addresses Postloom never sends to: people who asked you to stop, and addresses that don't work. It applies to every send, whichever list, template or sender you use, and capital letters don't matter. You'll find it in Settings → “Do not email” list."
+        ]
+      },
+      {
+        "heading": "Adding people",
+        "body": [
+          "1. Open Settings, then Open the list.",
+          "2. Type an address, or paste several at once. One per line, or separated by commas, semicolons or spaces. Addresses copied from an email program, like Asha Kapoor <asha@example.com>, work too.",
+          "3. Add a note for yourself if you like, such as “Asked to stop”.",
+          "4. Choose Add to the list. Postloom says how many were added, how many were already there, and which pieces weren't email addresses."
+        ]
+      },
+      {
+        "heading": "From a send",
+        "body": [
+          "Open a send from History (or while it's going). Next to anyone who wasn't emailed there is Don't email again. To add someone whose email did go out, type part of their address under “Has someone asked not to be emailed?” and choose Don't email again next to them."
+        ]
+      },
+      {
+        "heading": "What happens when you send",
+        "body": [
+          "On the Check step, Postloom tells you how many people on your list of recipients are on the “Do not email” list and leaves them out. It looks again just before each email goes, so someone you add while a send is paused or half-way gets nothing more, and Carry on sending and Try the failed ones again skip them too. If a row has several addresses (in To, Cc or Bcc) and only some are on the list, the email still goes to the others: the Check step lists those rows under Worth a look and names the address each one goes without, and you can leave the whole rows out there if nobody in them should get it. A test email to an address on the list is refused."
+        ]
+      },
+      {
+        "heading": "Letting people ask to stop",
+        "body": [
+          "A template can end every email with a short line telling people how to stop getting them. Open the template and switch on Tell people how to stop these emails, under A way to stop these emails. You can change the wording; Preview and Send me a test show it exactly as people will get it.",
+          "It works by reply. People answer your email to ask, and the reply comes to you like any other. Postloom doesn't read your mailbox, so it can't take anyone off by itself: when someone asks, add them to the “Do not email” list.",
+          "Some mail programs show their own “Unsubscribe” button on emails like this. Pressing it writes you an email with the subject “Unsubscribe”, to the sender's reply address (or the address the emails come from). Treat it the same way: add them to the list.",
+          "Postloom has no unsubscribe link or one-click unsubscribe, because those need a website that takes the click, and Postloom keeps everything on your computer. If you send through a sending service that has its own unsubscribe feature, you can use that as well."
+        ]
+      },
+      {
+        "heading": "Taking someone off",
+        "body": [
+          "Find them with Search the list and choose Take off the list. Postloom asks first, because from then on it can email them again. Only do this if they're happy to hear from you."
+        ]
+      },
+      {
+        "heading": "Where the list is kept",
+        "body": [
+          "The list stays on this computer, like everything else. It's included in backups, so it comes back when you restore one, and it stays when you clear History. Reports and diagnostics never include it."
         ]
       }
     ]
@@ -242,6 +339,33 @@
         "heading": "“Postloom couldn’t reach your email provider”",
         "body": [
           "Check your internet connection, then the server name and port in Senders & accounts. Some workplace networks block outgoing mail; try from another network."
+        ]
+      },
+      {
+        "heading": "Sending from apps is switched off",
+        "body": [
+          "Microsoft switches this off for many work and school mailboxes, and for some new Outlook.com accounts. Your password isn't the problem.",
+          "For a work or school account, ask your IT team to turn on “Authenticated SMTP” for your mailbox. For a personal account that can't be changed, connect a different email account."
+        ]
+      },
+      {
+        "heading": "Your provider's own sending limit",
+        "body": [
+          "Every email provider has its own limit on how many emails you can send in a day, separate from the daily limit in Postloom. When the provider says it's reached, Postloom pauses the send. Nobody is marked as failed, and nobody gets an email twice.",
+          "Carry on the next day. To stay under the limit in future, split a long list over several days."
+        ]
+      },
+      {
+        "heading": "A From address your provider won't send from",
+        "body": [
+          "Most providers only send from the address you signed in with. A sending service (such as Amazon SES or SendGrid) only sends from addresses or domains you've confirmed with it.",
+          "A new sending-service account often starts in test mode (a “sandbox”) and only sends to addresses you've confirmed. Ask the service to switch on full sending before a real send."
+        ]
+      },
+      {
+        "heading": "Refused as spam or against the provider's rules",
+        "body": [
+          "Your provider didn't like that email. Use plainer wording, fewer links and smaller attachments. If several are refused in a row, Postloom pauses the send so your account isn't blocked."
         ]
       },
       {

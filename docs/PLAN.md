@@ -77,6 +77,8 @@ Design for **Asha first**. Priya's needs sit behind "Advanced" and must never co
 - OAuth sign-in for Gmail and Microsoft 365 (no app passwords)
 - Saved contact lists (if chosen, see [Decision D3](#18-open-decisions))
 - Scheduled sends
+  - Design proposed in [ADR 0009](adr/0009-scheduled-sends.md): no system service; Postloom may open at sign-in and wait in the tray; a missed send asks first; a send carries on the next day after the daily limit.
+- Letting AI apps help prepare a send (MCP), never send one: proposed in [ADR 0010](adr/0010-mcp-for-ai-agents.md). Off by default, local only; a person approves every send in Postloom.
 - More languages (Hindi first?)
 - Optional encrypted database
 - Template sharing (export/import `.eatemplate` files)
@@ -165,13 +167,13 @@ Stepper: **1. Recipients → 2. Template & Sender → 3. Check → 4. Send**
 Grid of cards with thumbnails, search and categories, and a "New from gallery". Opening a card shows the designer (§8.3).
 
 ### 5.5 Senders & Accounts
-Two tabs: **Email Accounts** (connection, limits, status and "last tested") and **Senders** (identity, signature, brand kit, linked account). Each item has an edit drawer and a "Used by N templates" indicator. Deleting something that's in use explains the impact and offers to reassign.
+Two tabs: **Email Accounts** (connection, limits, status and "last tested") and **Senders** (identity, signature, brand kit, linked account). Each item can be edited (an account in an Edit dialog: name, sending address, daily limit, wait between emails, and server details unless it is signed in with Google or Microsoft) and has a "Used by N templates" indicator. Deleting something that's in use explains the impact and offers to reassign.
 
 ### 5.6 History
 List of sends (date, template, sender, counts, status). Detail view: per-recipient table with filter, search and error reasons in plain language. Buttons: Export CSV, Retry failed, Duplicate as new send.
 
 ### 5.7 Settings
-General (theme, text size, language, confirm-before-send), Sending defaults (App-level inherited values), Data (backup/restore, history retention, open data folder, clear history), Privacy (crash reports opt-in), Updates (channel, check now), About/diagnostics.
+General (theme, text size, language, confirm-before-send), Sending defaults (App-level inherited values), "Do not email" list (opens its own page under Settings: add one or paste many, search, take off), Data (backup/restore, history retention, open data folder, clear history), Privacy (crash reports opt-in), Updates (channel, check now), About/diagnostics.
 
 ### 5.8 Help
 Searchable in-app help articles (bundled Markdown), contextual ⓘ links from every screen to the relevant article, "Re-run setup wizard", "Export diagnostics", and a link to the online guide.
@@ -283,7 +285,7 @@ Organize the renderer **by feature** (`features/templates`, `features/send`, `fe
 | Table | Key columns | Notes |
 |---|---|---|
 | `app_settings` | key, value_json | App-level defaults (delay, daily cap, theme, retention…). |
-| `email_accounts` | id, name, provider_preset, auth_type (`password`/`oauth`), host, port, security (`starttls`/`tls`), username, secret_ref, daily_cap?, delay_ms?, last_tested_at, last_test_ok, created_at, updated_at | The secret itself lives in the keychain-backed secrets store; `secret_ref` points to it. `NULL` limits mean "inherit". |
+| `email_accounts` | id, name, provider_preset, auth_type (`password`/`oauth`), host, port, security (`starttls`/`tls`), username, address?, secret_ref, daily_cap?, delay_ms?, last_tested_at, last_test_ok, created_at, updated_at | The secret itself lives in the keychain-backed secrets store; `secret_ref` points to it. `NULL` limits mean "inherit". `username` is the sign-in name; `address` is the address the account sends from (`NULL` on older accounts, which send from `username`). |
 | `brand_kits` | id, name, logo_asset_id, primary_color, secondary_color, font_family, footer_html | |
 | `sender_profiles` | id, name, email_account_id (FK), from_name, from_address, reply_to?, default_cc?, default_bcc?, signature_json, brand_kit_id?, delay_ms?, daily_cap? | `from_address` is validated against the account (warn if the provider may reject it). |
 | `templates` | id, name, category, subject, design_json, design_schema_version, compiled_html, compiled_text, default_sender_profile_id?, required_fields_json, thumbnail_asset_id, created_at, updated_at, deleted_at | Soft delete. `design_json` is the source of truth; the compiled output is a cache. |
@@ -309,7 +311,7 @@ Send override → Template → Sender Profile → Email Account → App defaults
 | Setting | App | Account | Sender | Template | Send |
 |---|:-:|:-:|:-:|:-:|:-:|
 | Delay between emails | ✓ | ✓ | ✓ | | ✓ |
-| Daily limit | ✓ | ✓ (hard cap) | | | |
+| Daily limit | ✓ | ✓ (replaces the app default; above the provider's figure only once confirmed) | | | |
 | Sender profile | | | | ✓ (default) | ✓ |
 | From name / reply-to / CC / BCC | | | ✓ | | ✓ |
 | Signature / brand kit | | | ✓ | ✓ (override) | |
@@ -318,7 +320,7 @@ Send override → Template → Sender Profile → Email Account → App defaults
 
 - Implemented as one pure function in `core`: `resolveSettings(layers) → { value, source }` for each key. Property-based tests cover it.
 - The UI's `InheritedField` component shows the value and its source and has an override toggle.
-- A **daily limit** is a hard ceiling: the stricter of the account cap and the provider's known limit always wins, and overrides can only go lower.
+- A **daily limit** is a safety ceiling, worked out in one place ([ADR 0011](adr/0011-account-daily-limit.md)): the account's own limit if it has one, otherwise the app default; and never more than the provider preset's figure unless the account has its own limit and the person confirmed going above that figure. The confirmation names the figure, is checked and recorded by the main process, and a send reads the limit each time it starts or carries on.
 
 ### 7.3 Migrations & data safety
 
@@ -345,7 +347,7 @@ Send override → Template → Sender Profile → Email Account → App defaults
 
 ### 8.3 Template designer
 - **Layout:** left panel = blocks and layers; center = canvas (desktop/phone toggle, zoom); right panel = properties of the selected block; top bar = name, subject, sender, **Preview**, **Send test**, **Save**, status ("Saved ✓ 2s ago").
-- **Blocks:** Section/Columns (1-4), Heading, Text (rich text: bold, italic, underline, links, lists, alignment, color), Image (upload, alt text required, link), Button, Divider, Spacer, Table (rows/cols, header, zebra), Logo header, Footer (with address and optional unsubscribe line), Signature, Social icons, Personalization field, Custom HTML (advanced; sanitized).
+- **Blocks:** Section/Columns (1-4), Heading, Text (rich text: bold, italic, underline, links, lists, alignment, color), Image (upload, alt text required, link), Button, Divider, Spacer, Table (rows/cols, header, zebra), Logo header, Footer (with address), an optional last line saying how to ask not to be emailed (a template setting, off by default: see §11), Signature, Social icons, Personalization field, Custom HTML (advanced; sanitized).
 - **Merge fields:** "Insert field ▾" lists the columns from the last-used spreadsheet (or ones declared manually). Fields appear as chips in text; fallback value is supported (`{{ FirstName | default: "there" }}`). Unknown fields are highlighted.
 - **Conditional blocks:** "Show this block only if [field] [is not empty / equals …]". Compiles to a Liquid `{% if %}`.
 - **Preview:** desktop / phone / dark-mode simulation, and **preview with real data** by stepping through spreadsheet rows. Rendered in a sandboxed iframe with no scripts.
@@ -377,13 +379,15 @@ Runs in an Electron **utility process**. Design goals: never double-send, never 
 - **Crash safety:** on restart, any row left in `sending` becomes **`uncertain`**. These are **never auto-resent**; the user is asked ("3 emails may or may not have been sent. Send them again / Skip them").
 - **Resume:** a paused or interrupted send continues from `pending` rows only.
 - **Throttling:** per-account token bucket (delay from resolved settings) plus `daily_usage` enforcement across all sends (rolling per-day count). Reaching the cap auto-pauses with a clear message and a "continue tomorrow" option.
-- **Retries:** only for transient failures (network errors, timeouts, SMTP 4xx such as 421/450/451/452), with exponential backoff and jitter, max 3 attempts. Permanent failures (5xx: bad address, rejected) fail immediately with a friendly reason. A circuit breaker pauses the send after N consecutive connection or auth failures ("Your email account stopped accepting logins. Check your password.").
+- **Retries:** only for transient failures (network errors, timeouts, SMTP 4xx such as 421/450/451/452), with exponential backoff and jitter, max 3 attempts. Permanent failures (5xx: bad address, rejected) fail immediately with a friendly reason. A circuit breaker pauses the send after N consecutive connection or auth failures ("Your email account stopped accepting logins. Check your password."). Known refusals from providers get their own plain-words message, and those about the account rather than the person (the provider's own daily limit, a From address it won't send from, sending switched off) pause the send instead of failing everyone left (ADR 0008).
 - **Connection reuse:** pooled SMTP connection per account; reconnect on drop.
-- **Message building:** Liquid render (escaped) → MJML compile (cached per template version) → inline CID images → attachments → plain-text part → headers (Message-ID, Date, optional `List-Unsubscribe`). Line breaks are rejected in any header value coming from data.
+- **Message building:** Liquid render (escaped) → MJML compile (cached per template version) → inline CID images → attachments → plain-text part → headers (Message-ID, Date, optional `List-Unsubscribe: <mailto:…?subject=Unsubscribe>` to the sender's reply-to or From address, percent-encoded, never built from a person's details, and never with `List-Unsubscribe-Post`). Line breaks are rejected in any header value coming from data.
 - **Pause/Stop semantics:** Pause takes effect after the in-flight email; Stop does the same and marks the send `stopped` (resumable).
 - **Progress events:** throttled to ≤ 4 per second to the UI, with counts, current recipient and ETA.
 - **Background behaviour:** keeps running when the window is minimized; OS notification when done; on quit during a send, a confirm dialog ("Stop after the current email and quit?").
 - **Sleep/wake:** listen for `powerMonitor` suspend/resume; pause on suspend, reconnect on resume.
+- **Scheduled sends (proposed, [ADR 0009](adr/0009-scheduled-sends.md)):** a scheduler in the main process starts a send at its time, or carries one on the day after the daily limit. It starts each schedule at most once, never sends while the computer is asleep or Postloom is closed, and asks before sending anything late. "Do not email", the daily limit, the sender and the attachments are checked again at each start.
+- **Sends prepared by an AI app (proposed, [ADR 0010](adr/0010-mcp-for-ai-agents.md)):** wait as `draft` until a person approves them in Postloom. The approval is tied to a fingerprint of the exact email and people; any change cancels it.
 
 ---
 
@@ -401,6 +405,8 @@ Runs in an Electron **utility process**. Design goals: never double-send, never 
 | Build pipeline | Supply-chain compromise | Pinned deps, lockfile, audits, least-privilege CI, SBOM, provenance |
 
 A fuller STRIDE threat model lives in `docs/security/threat-model.md` and is reviewed each phase.
+
+Two proposed features add to it, each with its own threat section: unattended starts ([ADR 0009](adr/0009-scheduled-sends.md)) and a local connection for AI apps ([ADR 0010](adr/0010-mcp-for-ai-agents.md): web pages and other users calling the local address, prompt injection through spreadsheets, and an AI app trying to send). Their rows join `threat-model.md` when the features ship.
 
 ### 10.2 Electron hardening checklist (all required, verified by tests)
 
@@ -450,8 +456,9 @@ A fuller STRIDE threat model lives in `docs/security/threat-model.md` and is rev
 - **Local-first:** no data leaves the machine except the emails the user sends and (opt-in) crash reports.
 - **No telemetry by default.** Crash reporting (e.g. Sentry) is **opt-in**, with PII scrubbing and no email content or addresses.
 - **Data retention** controls and **Clear all history** (§8.5); **Delete everything** in Settings (DB, secrets, logs).
-- **Anti-spam guidance:** the app is for sending to people who expect the email. An optional footer block has an unsubscribe line (mailto) and an optional `List-Unsubscribe` header; the suppression list is honoured automatically; a friendly notice about CAN-SPAM / GDPR / India's DPDP Act links to a help article. This is not legal advice, only guidance.
+- **Anti-spam guidance:** the app is for sending to people who expect the email. A template can end every email with a line saying how to ask not to be emailed (off by default, editable wording), which also adds a `List-Unsubscribe` mailto header. Stopping is by reply: Postloom reads no mailbox, so the person sending adds whoever asks to the "Do not email" list. There is no unsubscribe link and no one-click unsubscribe (RFC 8058), because both need a hosted address, which conflicts with local-first (decision D-C); the suppression list is honoured automatically; a friendly notice about CAN-SPAM / GDPR / India's DPDP Act links to a help article. This is not legal advice, only guidance.
 - A privacy policy page is bundled and in the README.
+- **AI apps (proposed, [ADR 0010](adr/0010-mcp-for-ai-agents.md)):** the one case where what Postloom holds can leave the machine other than by email: a connected AI app may pass on what it reads. Off by default, per app, people's details hidden unless the person allows them; privacy.md gets the wording in the ADR when the feature ships.
 
 ---
 
@@ -512,6 +519,8 @@ A fuller STRIDE threat model lives in `docs/security/threat-model.md` and is rev
 | Windows | NSIS installer (per-user, no admin) + portable zip | Code-signing certificate (OV, or Azure Trusted Signing) **[D4]**. Unsigned builds trigger SmartScreen warnings. |
 | macOS | DMG + ZIP, universal or separate arm64/x64 | Apple Developer ID + **notarization** (hardened runtime, entitlements minimal) **[D4]** |
 | Linux | AppImage + .deb (+ .rpm optional) **[D1]** | GPG-signed checksums |
+
+Opening at sign-in (proposed, [ADR 0009](adr/0009-scheduled-sends.md)) differs per package: a per-user login item for the Windows installer and macOS, an XDG autostart file on Linux, and for the Microsoft Store a `windows.startupTask` declared **off** in the manifest (not electron-builder's `addAutoLaunchExtension`, which is on by default).
 
 ### 14.3 Releases & updates
 - **Channels:** `beta` (opt-in in Settings) and `stable`.
@@ -687,7 +696,15 @@ Estimates assume one developer working with AI assistance; they're rough and get
 
   - Microsoft Store readiness: the Store refuses package versions that start with 0, so the Store launch is **1.0.0** (owner's decision). The package now carries Postloom's own tiles (`resources/appx`, rendered by `scripts/render-icon.mjs`) instead of electron-builder's sample logos. R2DSolutions is the publisher (installer, copyright, Settings → About). [privacy.md](privacy.md) is the privacy policy the Store requires, and [store/submission.md](store/submission.md) has everything to paste into Partner Center, with 1920 × 1080 screenshots.
 
+  - "Do not email" list management (next-phase item M2): Settings → "Do not email" list opens a page to add one address or paste many, search, page through and take people off after a confirmation; a send's results offer "Don't email again" and a search for anyone in that send. The sending engine now reads the list again just before every email and every further try, so someone added while a send is paused, part-way through, or before "Try the failed ones again" / "Send them again" gets nothing more; an address on the list is taken off an email that also goes to others. Test emails to a listed address are refused. No migration.
+
+  - Unsubscribe basics (next-phase item M5, reply-based): a template setting, stored in the template's document (no migration), adds a plain last line to the HTML and plain-text parts and a `List-Unsubscribe` mailto header to the sender's reply-to or From address. Preview, test email and real send build it the same way, over SMTP and the Gmail API alike.
+
   Still to do: Store listing and submission (owner's Partner Center account), the beta with 5-10 real users, the screen-reader pass and usability round 3 (owner), and the crash-reporting decision (D7).
+
+- **1.x, proposed (designs only, no code yet):**
+  - Scheduled sends: [ADR 0009](adr/0009-scheduled-sends.md), six PR-sized slices (time rules, data, scheduler, screens, staying open and sign-in start, docs).
+  - AI apps (MCP): [ADR 0010](adr/0010-mcp-for-ai-agents.md), six slices plus an optional stdio relay (approval, settings and listener, read tools, draft tools, prepare, words and release). Slice 1 (prepared sends and approval) is independent of scheduling; either feature can go first.
 
 **Total:** roughly 19-23 weeks to 1.0 stable. Phases 2 and 3 can overlap once Phase 1 is done.
 

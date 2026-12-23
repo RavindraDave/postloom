@@ -68,9 +68,26 @@ Postloom, not your normal one, and you can remove it at any time.
   team may need to turn on "Authenticated SMTP" for your mailbox.
 - **Yahoo, Zoho, iCloud:** Postloom fills in the server details for you. You
   add your address and an app password.
+- **AOL, Fastmail, GMX:** choose **More providers and sending services**.
+  Postloom fills in the server details. AOL and Fastmail need an app password.
+  GMX needs "POP3 and IMAP" access switched on in its email settings first.
+- **Sending services** (Brevo, Amazon SES, SendGrid, Mailgun, Postmark,
+  Mailjet, Resend): a sending service is a company that sends email for your
+  own domain. They are under **More providers and sending services**. You need
+  an account with the service and your domain set up there; it can't send from
+  a Gmail, Outlook or Yahoo address. Instead of a password you paste the
+  **key** the service gives you (Postloom says what each service calls it),
+  and the address your emails should come from.
 - **Something else** (your company's or your own mail server): you need your
   outgoing mail server (SMTP) name, port and security setting from your
   provider, plus the username and password.
+
+**Changing an account later.** In **Senders & accounts**, choose **Edit** on
+the account to change its name, the address it sends from, its daily limit,
+the wait between emails, or its server details. Postloom signs in again before
+saving anything that affects signing in. If you change the server, enter the
+password or key again: a saved one is never sent to a different server.
+Accounts signed in with Google or Microsoft keep their address and server.
 
 Postloom checks that the account can send before saving it. On a Mac, the first time
 it saves or uses a password your Mac asks to let Postloom use "Postloom Safe
@@ -259,7 +276,9 @@ match each detail in the template to a column in your list.
 - attachments.
 
 **Must fix** problems stop the send until you fix them or leave those rows
-out. Problems under **Worth a look** are only warnings. On the right, you can
+out. Problems under **Worth a look** are only warnings. A list longer than
+your daily limit is one of these: the check says how many can go today and
+about how many days the whole list takes. On the right, you can
 page through each person's own email.
 
 ![The check, with each person's email on the right](images/send-check-light.png)
@@ -269,6 +288,58 @@ how long it will take. Choose **Send now**. By default, Postloom then gives
 you 10 seconds to change your mind.
 
 ![Ready to send](images/send-confirm-light.png)
+
+If the list is longer than this account can still send today, this step says
+so before you send: how many go out today, and that the send then pauses at
+the daily limit. Tick **Carry on by itself the next day** if you want Postloom
+to start again at the same time each day until everyone has their email.
+Without the tick, the send pauses and waits for you.
+
+### Sending later
+
+Choose **Send later** instead of **Send now** to pick a date and time, up to
+30 days ahead. The time is as your computer's clock shows it, and the time
+zone is named under the picker. If the clocks change at the time you pick,
+Postloom says what that does: a time that doesn't happen moves to the next
+minute that does, and a time that happens twice starts the first time.
+
+The checks and the test email on step 3 are the same as for a send you start
+now.
+
+**Your computer must be on and awake, and Postloom running, at that time.**
+Postloom has no service that works while it is closed, and it doesn't wake
+your computer.
+
+Until it starts, the send is on **Home** under **Scheduled sends**, where you
+can:
+
+- **Send now**;
+- **Change the time**;
+- **Cancel this send**;
+- switch **Carry on by itself** on or off for that send.
+
+What happens when its time comes:
+
+- **It starts**, if Postloom is running, up to 10 minutes late.
+- **It is missed**, if more than 10 minutes have passed (the computer was
+  off or asleep, or Postloom wasn't running). Nothing is sent. Postloom asks
+  what to do when you next open it: **Send now**, **Pick a new time** or
+  **Don't send**.
+- **It is put on hold**, if something it uses changed since you scheduled it.
+  Postloom says which: the sender's From address or email account, or files
+  to attach that are missing, private or too big, with the rows. Put it
+  right and choose **I've fixed it, check again**, or send anyway. People
+  whose file is still missing get no email and are listed as not sent.
+
+People added to your "Do not email" list after you scheduled the send are
+left out when it starts. The email itself is the template as it was when you
+scheduled the send; later changes to the template don't change it.
+
+After restoring a backup, nothing scheduled in it starts by itself: each
+scheduled send asks first, because it may already have gone out.
+
+In **History**, these sends are labelled **Scheduled**, **Carrying on
+tomorrow**, **Missed** or **On hold**.
 
 ### While it sends
 
@@ -282,11 +353,26 @@ Sending pauses on its own when:
 
 - you reach your daily limit;
 - your provider stops accepting the password;
+- your provider says you've reached its own sending limit, or refuses to
+  send for your account (nobody is marked as failed; everyone not yet
+  emailed is still waiting);
 - the internet connection drops;
 - the computer goes to sleep.
 
 The page says why it paused, and **Carry on sending** continues where it
 stopped.
+
+If you chose **Carry on by itself the next day** for the send, it starts
+again by itself at the same time the next day (the page and Home say when),
+as long as the computer is on and awake with Postloom running. **Don't carry
+on by itself** switches that off. Postloom only ever carries on by itself
+after your own daily limit, never after your provider refused or anything
+else went wrong.
+
+If it paused at the daily limit and your account allows more, open **Senders &
+accounts**, choose **Edit** on the account and change **Most emails a day from
+this account**, then carry on. Going above your provider's usual figure asks
+you to confirm first: sending more than your account allows can get it locked.
 
 If the connection drops while an email is going out, Postloom can't tell
 whether your provider received it. Rather than risk sending it twice, it asks
@@ -299,6 +385,79 @@ When it's done, you see who got an email and who didn't, and why.
 be sent.
 
 ![A finished send](images/send-done-light.png)
+
+### The "Do not email" list
+
+When someone asks you not to email them, or an address doesn't work, put it
+on your **"Do not email" list**. Postloom never sends to an address on the
+list, whichever list of people, template or sender you use. Capital letters
+don't matter.
+
+Open it from **Settings → "Do not email" list → Open the list**.
+
+![The "Do not email" list](images/do-not-email-light.png)
+
+- **Add people.** Type one address, or paste several at once: one per line,
+  or with commas, semicolons or spaces between them. Addresses copied from an
+  email program, like `Asha Kapoor <asha@example.com>`, work too. You can add
+  a note for yourself, such as "Asked to stop". Postloom says how many were
+  added, how many were already on the list, and which pieces weren't email
+  addresses, so you can fix those.
+- **From a send.** Open a send (from History, or while it's going). Next to
+  each person who wasn't emailed is **Don't email again**. For someone whose
+  email did go out, type part of their address under **Has someone asked not
+  to be emailed?** and choose **Don't email again** next to them.
+- **Take someone off.** Find them with **Search the list** and choose **Take
+  off the list**. Postloom asks first, because from then on it can email them
+  again.
+
+![After pasting several addresses](images/do-not-email-added-light.png)
+
+What happens when you send:
+
+- The Check step tells you how many people are on the list and leaves them
+  out.
+- Postloom looks at the list again just before each email goes. Someone you
+  add while a send is paused, or part-way through, gets nothing more.
+  **Carry on sending**, **Try the failed ones again** and **Send them again**
+  leave them out too.
+- If one row has several addresses (To, Cc or Bcc) and only some are on the
+  list, the email still goes to the others. The Check step shows these rows
+  under **Worth a look** and names the address each one goes without. If
+  nobody in such a row should get the email, choose **Leave these rows out**.
+
+  ![Rows with an address on the "Do not email" list](images/check-do-not-email-some-light.png)
+- A test email to an address on the list is refused.
+
+The list is kept on this computer. It's included in backups and stays when
+you clear History. Reports and diagnostics never include it.
+
+### Letting people ask to stop
+
+A template can end every email with a short line telling people how to stop
+getting them. It's off until you turn it on.
+
+1. Open the template.
+2. Under **A way to stop these emails**, switch on **Tell people how to stop
+   these emails**.
+3. Change the wording if you like. **Preview** and **Send me a test** show
+   the line exactly as people will get it.
+
+![The "stop these emails" setting in a template](images/unsubscribe-light.png)
+
+It works by reply:
+
+- People answer your email to ask. The reply comes to you like any other.
+- Postloom doesn't read your mailbox, so it can't take anyone off by itself.
+  When someone asks, add them to your "Do not email" list.
+- Some mail programs show their own "Unsubscribe" button. Pressing it writes
+  you an email with the subject "Unsubscribe", to the sender's reply address
+  (or the address the emails come from). Add those people to the list too.
+
+Postloom has no unsubscribe link and no one-click unsubscribe. Those need a
+website that takes the click, and Postloom keeps everything on your computer.
+If you send through a sending service with its own unsubscribe feature, you
+can use that as well.
 
 ## 7. History and reports
 
@@ -314,7 +473,13 @@ In **Settings** you can:
 
 - choose light or dark colours and a larger text size;
 - set the default wait between emails and the daily limit;
-- turn off the 10-second chance to change your mind before sending.
+- open your "Do not email" list (see [Send emails](#the-do-not-email-list));
+- turn off the 10-second chance to change your mind before sending;
+- have Postloom open when you sign in to the computer, so scheduled sends
+  can go out without you opening it first. It is off unless you switch it on;
+  [Installing Postloom](install.md#scheduled-sends-keeping-postloom-running)
+  says what it does on your kind of computer, and what closing the window
+  does while something is scheduled.
 
 ![Settings](images/settings-light.png)
 
@@ -362,6 +527,23 @@ If you recently changed your password, update it in Senders & accounts.
 Check your internet connection, then the server name and port in
 Senders & accounts. Some workplace networks block outgoing mail. Try from
 another network.
+
+**Sending from apps is switched off.**
+Microsoft switches this off for many work and school mailboxes, and for some
+new Outlook.com accounts. Your password isn't the problem. For a work or
+school account, ask your IT team to turn on "Authenticated SMTP" for your
+mailbox.
+
+**Your provider's own sending limit.**
+Every email provider limits how many emails you can send in a day, separately
+from the daily limit in Postloom. When the provider says it's reached,
+Postloom pauses the send. Carry on the next day: nobody gets an email twice.
+
+**A From address your provider won't send from.**
+Most providers only send from the address you signed in with. A sending
+service only sends from addresses or domains you've confirmed with it, and a
+new account there often starts in test mode (a "sandbox"), which only sends
+to addresses you've confirmed.
 
 **Emails arrive in spam.**
 Send yourself a test first. Avoid all-capital subjects and very large

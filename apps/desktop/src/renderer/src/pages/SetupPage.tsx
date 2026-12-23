@@ -13,6 +13,7 @@ import { useNavigate } from 'react-router';
 import { errorKey } from '../api/ipc';
 import { useCreateSender, useSendTestEmail } from '../api/queries';
 import { ConnectAccount, useSignInFor } from '../components/ConnectAccount';
+import { secretHelp } from '../components/ConnectAccountForm';
 import { LoomMark } from '../components/LoomMark';
 import { PasswordProtectionNotice } from '../components/PasswordProtectionNotice';
 import { ProviderPicker } from '../components/ProviderPicker';
@@ -31,6 +32,8 @@ export function SetupPage() {
   const [step, setStep] = useState<Step>('welcome');
   const [provider, setProvider] = useState<ProviderId | null>(null);
   const [providerConfirmed, setProviderConfirmed] = useState(false);
+  // An address typed under "Something else" before taking up a known provider's settings.
+  const [carriedAddress, setCarriedAddress] = useState('');
   const [account, setAccount] = useState<EmailAccountInfo | null>(null);
   const [sender, setSender] = useState<SenderInfo | null>(null);
 
@@ -130,6 +133,11 @@ export function SetupPage() {
                 <ConnectAccount
                   key={provider}
                   provider={provider}
+                  initialAddress={carriedAddress}
+                  onProviderChange={(next, address) => {
+                    setCarriedAddress(address);
+                    setProvider(next);
+                  }}
                   onConnected={(connected) => {
                     setAccount(connected);
                     setStep('sender');
@@ -176,7 +184,7 @@ export function SetupPage() {
               <Text size="lg" c="var(--pl-ink-soft)">
                 {t('setup.doneBody', {
                   account: account.name,
-                  sender: sender?.fromName ?? account.username,
+                  sender: sender?.fromName ?? account.address,
                 })}
               </Text>
               <Button size="md" onClick={() => void navigate('/')}>
@@ -193,7 +201,7 @@ export function SetupPage() {
 function ProviderNext({ provider }: { provider: ProviderId }) {
   const { t } = useTranslation();
   const label = t(`accounts.providers.${provider}.label`);
-  const needsAppPassword = PROVIDER_PRESETS[provider].needsAppPassword;
+  const preset = PROVIDER_PRESETS[provider];
   const signIn = useSignInFor(provider);
   if (signIn) {
     return (
@@ -203,18 +211,25 @@ function ProviderNext({ provider }: { provider: ProviderId }) {
       </Alert>
     );
   }
+  // What comes next, by what the provider asks for.
+  const [title, body] =
+    preset.kind === 'service'
+      ? [
+          t('accounts.serviceNext', { provider: label }),
+          t('accounts.serviceNote', { provider: label }),
+        ]
+      : preset.secret === 'appPassword'
+        ? [
+            t('accounts.appPasswordNext', { provider: label }),
+            t('accounts.appPasswordNextBody', { provider: label }),
+          ]
+        : provider === 'other'
+          ? [t('accounts.otherNext'), t('accounts.otherNextBody')]
+          : [t('accounts.passwordNext', { provider: label }), secretHelp(t, preset)];
   return (
     <Alert color="loom" variant="light" icon={<IconInfoCircle />} role="note">
-      <Text fw={650}>
-        {needsAppPassword
-          ? t('accounts.appPasswordNext', { provider: label })
-          : t('accounts.otherNext')}
-      </Text>
-      <Text size="sm">
-        {needsAppPassword
-          ? t('accounts.appPasswordNextBody', { provider: label })
-          : t('accounts.otherNextBody')}
-      </Text>
+      <Text fw={650}>{title}</Text>
+      <Text size="sm">{body}</Text>
     </Alert>
   );
 }
@@ -241,7 +256,7 @@ function SenderStep({
         name: fromName.trim(),
         emailAccountId: account.id,
         fromName: fromName.trim(),
-        fromAddress: account.username,
+        fromAddress: account.address,
       });
       onCreated(sender);
     } catch {
@@ -267,7 +282,7 @@ function SenderStep({
               required
               data-autofocus
             />
-            <TextInput label={t('senders.fromAddressLabel')} value={account.username} readOnly />
+            <TextInput label={t('senders.fromAddressLabel')} value={account.address} readOnly />
           </Stack>
         </Paper>
         {createSender.error && (
@@ -292,7 +307,7 @@ function TestStep({ account, onNext }: { account: EmailAccountInfo; onNext: () =
   return (
     <Stack gap="lg">
       <Title order={1}>{t('setup.testTitle')}</Title>
-      <Text c="var(--pl-ink-soft)">{t('setup.testBody', { address: account.username })}</Text>
+      <Text c="var(--pl-ink-soft)">{t('setup.testBody', { address: account.address })}</Text>
       {sendTest.isSuccess && (
         <Alert
           color="green"

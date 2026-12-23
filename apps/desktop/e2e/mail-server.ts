@@ -13,7 +13,15 @@ export interface TestMailServer {
   /** PEM of the test CA that signed the server's certificate. */
   caPem: string;
   received: ReceivedEmail[];
+  /** Stops refusing for the `limit` option (the provider's limit has reset). */
+  liftLimit(): void;
   close(): Promise<void>;
+}
+
+/** A refusal in a provider's own words, e.g. `{ status: 550, text: '5.4.5 Daily user sending limit exceeded.' }`. */
+export interface Refusal {
+  status: number;
+  text: string;
 }
 
 export interface MailServerOptions {
@@ -23,6 +31,12 @@ export interface MailServerOptions {
   rejectRecipients?: string[];
   /** Sign-in tokens accepted (XOAUTH2), like Microsoft's servers with "Sign in with Microsoft". */
   oauthTokens?: Set<string>;
+  /** Refuses every sign-in this way, even with the right password. */
+  refuseSignIn?: Refusal;
+  /** Addresses refused in the provider's own words. */
+  refuseRecipients?: Record<string, Refusal>;
+  /** After `after` emails, refuses every further one this way until `liftLimit()`. */
+  limit?: Refusal & { after: number };
 }
 
 /**
@@ -62,6 +76,9 @@ export async function startTestMailServer(
   });
 
   const received: ReceivedEmail[] = [];
+  let limitLifted = false;
+  const refusal = ({ status, text }: Refusal) =>
+    Object.assign(new Error(text), { responseCode: status });
 
   const server = new SMTPServer({
     secure: false,
@@ -73,6 +90,10 @@ export async function startTestMailServer(
     disabledCommands: [],
     logger: false,
     onAuth(auth, _session, callback) {
+      if (options.refuseSignIn) {
+        callback(refusal(options.refuseSignIn));
+        return;
+      }
       if (auth.method === 'XOAUTH2') {
         if (
           auth.username === credentials.username &&
@@ -93,6 +114,15 @@ export async function startTestMailServer(
     onRcptTo(address, _session, callback) {
       if (options.rejectRecipients?.includes(address.address)) {
         callback(Object.assign(new Error('No such user here'), { responseCode: 550 }));
+        return;
+      }
+      const refused = options.refuseRecipients?.[address.address];
+      if (refused) {
+        callback(refusal(refused));
+        return;
+      }
+      if (options.limit && !limitLifted && received.length >= options.limit.after) {
+        callback(refusal(options.limit));
         return;
       }
       callback();
@@ -123,6 +153,9 @@ export async function startTestMailServer(
     port,
     caPem: ca.cert,
     received,
+    liftLimit: () => {
+      limitLifted = true;
+    },
     close: () =>
       new Promise((resolve) => {
         server.close(() => {

@@ -29,6 +29,7 @@ test('the preload exposes only the typed Postloom API', async ({ page }) => {
     recipients: Object.keys(window.postloom.recipients).sort(),
     sends: Object.keys(window.postloom.sends).sort(),
     data: Object.keys(window.postloom.data).sort(),
+    doNotEmail: Object.keys(window.postloom.doNotEmail).sort(),
     templates: Object.keys(window.postloom.templates).sort(),
     everyEntryIsAFunction: [
       window.postloom.app,
@@ -40,6 +41,7 @@ test('the preload exposes only the typed Postloom API', async ({ page }) => {
       window.postloom.recipients,
       window.postloom.sends,
       window.postloom.data,
+      window.postloom.doNotEmail,
     ]
       .flatMap((group): unknown[] => Object.values(group))
       .every((value) => typeof value === 'function'),
@@ -51,13 +53,24 @@ test('the preload exposes only the typed Postloom API', async ({ page }) => {
       'app',
       'assets',
       'data',
+      'doNotEmail',
       'recipients',
       'senders',
       'sends',
       'settings',
       'templates',
     ],
-    app: ['exportDiagnostics', 'getInfo', 'getSecurity', 'openDownloadPage', 'updateStatus'],
+    app: [
+      'exportDiagnostics',
+      'getInfo',
+      'getSecurity',
+      'openDownloadPage',
+      // Starting at sign-in (ADR 0009 §8): read the system's state, switch it, open its settings.
+      'openStartupSettings',
+      'setSignInStart',
+      'signInStart',
+      'updateStatus',
+    ],
     settings: ['get', 'update'],
     // No channel ever returns a saved password.
     accounts: [
@@ -78,15 +91,26 @@ test('the preload exposes only the typed Postloom API', async ({ page }) => {
     recipients: ['approveFolders', 'check', 'inspect', 'pick', 'row'],
     // Backups are named from the list; the screen never passes a path.
     data: ['backupNow', 'backups', 'clearHistory', 'openFolder', 'restore'],
+    // The list is added to as text and read a page at a time, never as a file.
+    doNotEmail: ['add', 'list', 'remove'],
+    // Scheduling takes a date and time and a send's id, nothing else: no path, no free text.
     sends: [
+      'cancelSchedule',
+      'changeTime',
       'exportReport',
+      'findPeople',
       'get',
+      'heldBecause',
       'list',
       'pause',
+      'previewTime',
       'problems',
       'resolveUncertain',
       'resume',
       'retryFailed',
+      'schedule',
+      'scheduleOptions',
+      'setCarryOn',
       'start',
       'stop',
     ],

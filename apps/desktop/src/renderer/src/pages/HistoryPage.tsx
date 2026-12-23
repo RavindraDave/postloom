@@ -17,6 +17,14 @@ const STATUS_COLOR: Record<SendSummary['status'], string> = {
   finished: 'green',
 };
 
+/** A send that starts by itself says where it stands instead of "Starting" or "Paused". */
+const SCHEDULE_COLOR: Record<NonNullable<SendSummary['schedule']>, string> = {
+  scheduled: 'loom',
+  carryingOn: 'loom',
+  missed: 'yellow',
+  onHold: 'yellow',
+};
+
 /** Every send, newest first; each opens its result and report. */
 export function HistoryPage() {
   const { t, i18n } = useTranslation();
@@ -87,8 +95,16 @@ export function HistoryPage() {
                   <Table.Td ta="right">{send.counts.sent}</Table.Td>
                   <Table.Td ta="right">{send.counts.failed + send.counts.uncertain}</Table.Td>
                   <Table.Td>
-                    <Badge variant="light" color={STATUS_COLOR[send.status]} tt="none">
-                      {t(`history.statuses.${send.status}`)}
+                    <Badge
+                      variant="light"
+                      color={
+                        send.schedule ? SCHEDULE_COLOR[send.schedule] : STATUS_COLOR[send.status]
+                      }
+                      tt="none"
+                    >
+                      {send.schedule
+                        ? t(`history.schedules.${send.schedule}`)
+                        : t(`history.statuses.${send.status}`)}
                     </Badge>
                   </Table.Td>
                 </Table.Tr>

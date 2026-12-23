@@ -25,6 +25,8 @@ export type DamagedChoice = 'restore-latest' | 'quit';
 export async function openAppDatabase(
   location: DatabaseLocation,
   onDamaged: (latestBackup: { fileName: string; createdAt: Date } | null) => DamagedChoice,
+  /** Told when a backup took the place of the damaged file (scheduled sends in it then ask first). */
+  onRestored: () => void = () => undefined,
 ): Promise<OpenedDatabase | null> {
   try {
     const opened = await openDatabase(location);
@@ -38,6 +40,7 @@ export async function openAppDatabase(
     if (choice !== 'restore-latest' || !latest) return null;
 
     restoreBackup(location.file, latest.path, new Date());
+    onRestored();
     return openDatabase(location);
   }
 }
