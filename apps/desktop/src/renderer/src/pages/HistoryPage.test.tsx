@@ -52,4 +52,18 @@ describe('HistoryPage', () => {
     await userEvent.click(within(row).getByRole('link', { name: /^Open Payment reminder from / }));
     expect(await screen.findByText('Send result')).toBeInTheDocument();
   });
+
+  it('shows that a send has finished without being opened again', async () => {
+    const going = { ...sampleSend, status: 'sending' as const, running: true };
+    const done = { ...sampleSend, status: 'finished' as const, running: false };
+    const list = vi.fn(() => ok([list.mock.calls.length > 1 ? done : going]));
+    mockApi({ sends: { list } });
+    renderHistory();
+    expect(await screen.findByText('Sending')).toBeInTheDocument();
+    expect(await screen.findByText('Finished', {}, { timeout: 3000 })).toBeInTheDocument();
+    // Nothing is going out any more, so it stops looking.
+    const looked = list.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(list).toHaveBeenCalledTimes(looked);
+  });
 });
