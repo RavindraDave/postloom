@@ -136,10 +136,10 @@ function isDataTable(table: HTMLTableElement): boolean {
 /**
  * {{First Name}}, «First Name» (Word mail merge) and [First Name] become
  * personal details. Square brackets only count for short names that look
- * like a column name, so "[optional]"-style notes stay text.
+ * like a column name, so "[optional]"-style notes stay text. Spaces around
+ * the name are trimmed afterwards, which keeps the search quick on any text.
  */
-const PLACEHOLDER =
-  /\{\{\s*([^{}]{1,64}?)\s*\}\}|«\s*([^«»]{1,64}?)\s*»|\[\s*([^[\]]{1,40}?)\s*\]/g;
+const PLACEHOLDER = /\{\{([^{}]{1,100})\}\}|«([^«»]{1,100})»|\[([^[\]]{1,60})\]/g;
 
 function placeholdersToDetails(root: HTMLElement): string[] {
   const found = new Set<string>();

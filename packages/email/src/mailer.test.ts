@@ -1,5 +1,6 @@
 import { AppError } from '@postloom/core';
 import { readFileSync } from 'node:fs';
+import { createServer as createTlsServer, type Server as TlsServer } from 'node:tls';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { SMTPServer, type SMTPServerOptions } from 'smtp-server';
@@ -166,6 +167,75 @@ describe('mailer', () => {
       await failureOf(mailer.send({ ...email('a@example.com'), cc: ['x@example.com\r\nBcc: y'] })),
     ).toMatchObject({ kind: 'invalid' });
   });
+});
+
+describe('a connection lost part-way', () => {
+  let tls: TlsServer | undefined;
+  afterEach(() => {
+    tls?.close();
+    tls = undefined;
+  });
+
+  /** A server that loses the connection at one point, and counts the whole emails it was given. */
+  async function losing(when: 'mail' | 'afterContent', how: 'close' | 'reset' | 'silence') {
+    const seen = { whole: 0 };
+    tls = createTlsServer({ key, cert }, (socket) => {
+      const lose = () => {
+        if (how === 'close') socket.end();
+        else if (how === 'reset') socket.destroy();
+      };
+      let content: string | null = null;
+      socket.on('error', () => undefined);
+      socket.write('220 test ESMTP\r\n');
+      socket.on('data', (chunk: Buffer) => {
+        const text = chunk.toString('utf8');
+        if (content !== null) {
+          content += text;
+          if (!content.includes('\r\n.\r\n')) return;
+          seen.whole += 1;
+          content = null;
+          lose();
+          return;
+        }
+        for (const line of text.split('\r\n').filter(Boolean)) {
+          if (line.startsWith('EHLO')) socket.write('250-test\r\n250 AUTH PLAIN\r\n');
+          else if (line.startsWith('AUTH')) socket.write('235 ok\r\n');
+          else if (line.startsWith('MAIL') && when === 'mail') lose();
+          else if (line === 'DATA') {
+            content = '';
+            socket.write('354 go ahead\r\n');
+          } else socket.write('250 ok\r\n');
+        }
+      });
+    });
+    await new Promise<void>((resolve) => tls!.listen(0, '127.0.0.1', resolve));
+    const { port } = tls.address() as AddressInfo;
+    // Silence is only noticed after three times this long.
+    mailer = openMailer(account(port, { security: 'tls', connectionTimeoutMs: 400 }));
+    return seen;
+  }
+
+  it.each(['close', 'reset', 'silence'] as const)(
+    'is uncertain when the server has the whole email but never answered (%s)',
+    async (how) => {
+      const seen = await losing('afterContent', how);
+      expect(await failureOf(mailer!.send(email('a@example.com')))).toMatchObject({
+        kind: 'uncertain',
+      });
+      expect(seen.whole).toBe(1);
+    },
+  );
+
+  it.each(['close', 'reset', 'silence'] as const)(
+    'is offline, so safe to try again, when none of the email had gone (%s)',
+    async (how) => {
+      const seen = await losing('mail', how);
+      expect(await failureOf(mailer!.send(email('a@example.com')))).toMatchObject({
+        kind: 'offline',
+      });
+      expect(seen.whole).toBe(0);
+    },
+  );
 });
 
 describe('classifyFailure', () => {

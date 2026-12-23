@@ -39,6 +39,7 @@ const REASON_WORDS: Record<string, string> = {
   attachmentMissing: 'A file to attach had gone',
   attachmentBlocked: 'A file to attach was a private file',
   attachmentTooBig: 'The attachments were too big for one email',
+  attachmentMoved: 'A file to attach was replaced by a shortcut to another file',
   interrupted: 'Postloom closed while sending',
   uncertainSkipped: 'Skipped: may or may not have been sent',
   doNotEmail: 'On the "Do not email" list',

@@ -9,6 +9,15 @@ export const RELEASES_PAGE = 'https://github.com/RavindraDave/postloom/releases/
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** The address as a browser would open it (`..` worked out), if it is one of this project's releases. */
+function releasePage(address: string): string | null {
+  if (!URL.canParse(address)) return null;
+  const { href } = new URL(address);
+  return href.startsWith(RELEASES_PAGE) && /^tag\/[\w.+-]+$/.test(href.slice(RELEASES_PAGE.length))
+    ? href
+    : null;
+}
+
 const releaseSchema = z.object({
   tag_name: z.string().max(64),
   html_url: z.string().max(512),
@@ -102,14 +111,15 @@ export function createUpdateChecker(deps: UpdateCheckDeps) {
         if (!release.success || release.data.draft) continue;
         if (release.data.prerelease && current.pre.length === 0) continue;
         // Only a page in this project's releases, over HTTPS, is ever opened.
-        if (!release.data.html_url.startsWith(RELEASES_PAGE)) continue;
+        const page = releasePage(release.data.html_url);
+        if (!page) continue;
         const version = parseVersion(release.data.tag_name);
         if (!version) continue;
         if (!best || compareVersions(version, best.version) > 0) {
           best = {
             version,
             name: release.data.tag_name.replace(/^v/, ''),
-            url: release.data.html_url,
+            url: page,
           };
         }
       }

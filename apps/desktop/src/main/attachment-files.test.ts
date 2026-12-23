@@ -117,6 +117,29 @@ describe('paths to other computers (Windows)', () => {
     expect(resolve('\\\\?\\UNC\\evil\\s\\a.pdf').problem).toBe('network');
   });
 
+  it('treats the long way to write a path as the same place', () => {
+    const office = '\\\\?\\UNC\\office\\sales\\a.pdf';
+    const { fs, touched } = windowsDisk(office, '\\\\?\\C:\\Lists\\b.pdf');
+    for (const list of ['\\\\office\\sales\\lists', '\\\\?\\UNC\\Office\\Sales']) {
+      const onShare = createAttachmentResolver(list, [], fs, 'win32');
+      expect(onShare(office).problem).toBeNull();
+      touched.length = 0;
+      for (const typed of [
+        '\\\\?\\UNC\\evil\\sales\\a.pdf',
+        '\\\\?\\UNC\\office\\other\\a.pdf',
+        '\\\\?\\UNC\\office\\sales\\..\\..\\evil\\s\\a.pdf',
+        '\\\\?\\C:\\..\\..\\UNC\\evil\\s\\a.pdf',
+        '\\\\?\\GLOBALROOT\\Device\\Mup\\evil\\s\\a.pdf',
+        '\\\\.\\C:\\a.pdf',
+      ]) {
+        expect(onShare(typed).problem, typed).toBe('network');
+      }
+      expect(touched).toEqual([]);
+    }
+    const local = createAttachmentResolver('C:\\Lists', [], fs, 'win32');
+    expect(local('\\\\?\\C:\\Lists\\b.pdf').problem).toBeNull();
+  });
+
   it('finds ordinary Windows files as before', () => {
     const { fs } = windowsDisk('C:\\Lists\\invoices\\1.pdf', 'D:\\x.pdf');
     const resolve = createAttachmentResolver('C:\\Lists', [], fs, 'win32');

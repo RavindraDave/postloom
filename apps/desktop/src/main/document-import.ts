@@ -1,10 +1,11 @@
 import { AppError } from '@postloom/core';
 import type { Repositories } from '@postloom/db';
 import { MAX_IMAGE_WIDTH } from '@postloom/editor';
+import { repack, unpackSafely, UnsafeZipError } from '@postloom/recipients';
 import mammoth from 'mammoth';
-import { open, realpath } from 'node:fs/promises';
+import { lstat, open, realpath } from 'node:fs/promises';
 import * as nodePath from 'node:path';
-import { basename, dirname, extname, isAbsolute, relative } from 'node:path';
+import { basename, dirname, extname, join, relative, sep } from 'node:path';
 import { prepareImage, type ImageCodec } from './images';
 import { isNetworkPath } from './network-paths';
 
@@ -14,6 +15,10 @@ export const MAX_HTML_FILE_BYTES = 2 * 1024 * 1024;
 export const MAX_WORD_FILE_BYTES = 25 * 1024 * 1024;
 /** At most this many pictures come along from one file. */
 export const MAX_IMPORTED_PICTURES = 30;
+/** At most this many are tried, so thousands of broken ones can't keep the app busy. */
+export const MAX_PICTURES_TRIED = 200;
+/** What a Word file may unpack to: its pictures are already packed, its text is small. */
+const WORD_LIMITS = { maxTotalBytes: 200 * 1024 * 1024, maxXmlBytes: 25 * 1024 * 1024 };
 
 export interface ImportedFile {
   name: string;
@@ -86,11 +91,14 @@ async function wordToHtml(
   deps: ImportDeps,
 ): Promise<{ html: string; assetIds: string[] }> {
   const assetIds: string[] = [];
+  let tried = 0;
   const result = await mammoth.convertToHtml(
-    { buffer },
+    { buffer: unpackedSafely(buffer) },
     {
       convertImage: mammoth.images.imgElement(async (image) => {
-        if (assetIds.length >= MAX_IMPORTED_PICTURES) return { src: '' };
+        tried += 1;
+        if (assetIds.length >= MAX_IMPORTED_PICTURES || tried > MAX_PICTURES_TRIED)
+          return { src: '' };
         const stored = await storePicture(await image.readAsBuffer(), 'Word picture', deps);
         if (!stored) return { src: '' };
         assetIds.push(stored.id);
@@ -106,7 +114,21 @@ async function wordToHtml(
   return { html: result.value, assetIds: [...new Set(assetIds)] };
 }
 
-const IMG_TAG = /<img\b[^>]*>/gi;
+/** The Word file again, once it's known not to unpack to more than the app can hold. */
+function unpackedSafely(buffer: Buffer): Buffer {
+  try {
+    return Buffer.from(repack(unpackSafely(buffer, WORD_LIMITS)));
+  } catch (error) {
+    if (!(error instanceof UnsafeZipError) || error.reason !== 'tooBig') throw error;
+    throw new AppError(
+      { code: 'VALIDATION_FAILED', messageKey: 'errors.wordTooBig' },
+      { cause: error },
+    );
+  }
+}
+
+// Stops at the next "<" as well, so a file full of unfinished tags is still read in one pass.
+const IMG_TAG = /<img\b[^<>]*>/gi;
 const SRC = /\bsrc\s*=\s*(["'])(.*?)\1/i;
 const ALT = /\balt\s*=\s*(["'])(.*?)\1/i;
 const DATA_URL = /^data:image\/(?:png|jpe?g);base64,([A-Za-z0-9+/=\s]+)$/i;
@@ -125,10 +147,14 @@ async function keepHtmlPictures(
   const assetIds: string[] = [];
   const replacements = new Map<string, string>();
   const root = await realpath(folder);
+  let tried = 0;
 
   for (const tag of new Set(html.match(IMG_TAG) ?? [])) {
-    if (assetIds.length >= MAX_IMPORTED_PICTURES) break;
+    if (assetIds.length >= MAX_IMPORTED_PICTURES || tried >= MAX_PICTURES_TRIED) break;
     const src = SRC.exec(tag)?.[2]?.trim() ?? '';
+    // Web pictures stay as they are and don't count.
+    if (/^https?:/i.test(src)) continue;
+    tried += 1;
     const bytes = await pictureBytes(src, root);
     if (!bytes) continue;
     const stored = await storePicture(bytes, basename(src).slice(0, 60) || 'Picture', deps);
@@ -179,11 +205,14 @@ async function pictureBytes(src: string, root: string): Promise<Uint8Array | nul
   const wanted = pictureFilePath(src, root);
   if (!wanted) return null;
   try {
-    // Checked again where it really is: a shortcut could lead out of the folder.
-    const real = await realpath(wanted);
-    const inside = relative(root, real);
-    if (inside.startsWith('..') || isAbsolute(inside)) return null;
-    return await readCapped(real, 20 * 1024 * 1024);
+    // Looked at one step at a time and never followed: a shortcut that came with
+    // the email could lead out of its folder, or to someone else's server.
+    let step = root;
+    for (const part of relative(root, wanted).split(sep)) {
+      step = join(step, part);
+      if ((await lstat(step)).isSymbolicLink()) return null;
+    }
+    return await readCapped(wanted, 20 * 1024 * 1024);
   } catch {
     return null;
   }

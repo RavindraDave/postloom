@@ -73,7 +73,8 @@ const closingForReal = new WeakSet<BrowserWindow>();
 
 // Only one Postloom may run at a time: two instances sending from the same
 // database could send the same email twice.
-if (!app.requestSingleInstanceLock()) {
+const onlyCopy = app.requestSingleInstanceLock();
+if (!onlyCopy) {
   app.quit();
 }
 
@@ -322,6 +323,9 @@ function askAboutDamagedDatabase(
 }
 
 void app.whenReady().then(async () => {
+  // `app.quit()` before this point doesn't stop it running: a second copy must
+  // not touch the database, where the first may be in the middle of a send.
+  if (!onlyCopy) return;
   hardenSession(session.defaultSession);
   let readAsset: AssetReader | null = null;
   serveAppProtocol(join(import.meta.dirname, '../renderer'), () => readAsset);
@@ -444,6 +448,7 @@ void app.whenReady().then(async () => {
       openFolder: async () => {
         await shell.openPath(app.getPath('userData'));
       },
+      finishClearingHistory: opened.finishClearingHistory,
     },
     notify,
     // Tests may set the time scheduled sends go by; never in a packaged build.
@@ -452,7 +457,7 @@ void app.whenReady().then(async () => {
   });
   // History older than the person's setting is removed at start-up.
   const preferences = await services.handlers['settings:get'](undefined);
-  await applyHistoryRetention(repos, preferences.historyDays);
+  await applyHistoryRetention(repos, preferences.historyDays, opened);
   watchSleep(services.sends);
   // Scheduled sends (ADR 0009): after a restore they all ask first; then look for what is due.
   if (restoredBackup) await services.sends.schedules.afterRestore();

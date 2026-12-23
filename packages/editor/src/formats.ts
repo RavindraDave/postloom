@@ -166,7 +166,11 @@ export function formatValues(
   if (!formats) return values;
   const formatted: Record<string, string> = Object.create(null) as Record<string, string>;
   for (const [name, value] of Object.entries(values)) {
-    formatted[name] = formatDetail(value, formats[name]);
+    formatted[name] = formatDetail(
+      value,
+      // Only formats the template set: a column may be called "constructor".
+      Object.hasOwn(formats, name) ? formats[name] : undefined,
+    );
   }
   return formatted;
 }

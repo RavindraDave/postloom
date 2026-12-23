@@ -1,4 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { listBackups, restoreBackup } from './backups';
@@ -110,5 +117,97 @@ describe('backups', () => {
 
     expect(() => restoreBackup(file, bad, new Date())).toThrow();
     expect(readFileSync(file).equals(before)).toBe(true);
+  });
+});
+
+describe('private data in copies', () => {
+  const account = {
+    name: 'Office',
+    provider: 'other' as const,
+    host: 'smtp.example.com',
+    port: 587,
+    security: 'starttls' as const,
+    username: 'a@example.com',
+    dailyLimit: null,
+    delayMs: null,
+  };
+
+  it('never leaves a backup that still has passwords in it', async () => {
+    const { opened, backupDir } = await setup();
+    mkdirSync(backupDir, { recursive: true });
+    // Left behind by a crash half-way through a backup.
+    const left = join(backupDir, 'postloom-manual-2026-09-23T09-00-00-000Z.sqlite.unfinished');
+    writeFileSync(left, 'secret');
+    expect(listBackups(backupDir)).toEqual([]);
+
+    opened.backupNow('manual');
+    expect(existsSync(left)).toBe(false);
+    expect(readdirSync(backupDir)).toEqual(['postloom-manual-2026-09-24T09-00-00-000Z.sqlite']);
+    await opened.close();
+  });
+
+  it('removes cleared sends from backups, kept databases and the files themselves', async () => {
+    const { opened, repos, file } = await setup();
+    const saved = await repos.accounts.create(account);
+    const insert = async (id: string, status: 'finished' | 'paused', who: string) => {
+      const sender = await repos.senders.create({
+        name: id,
+        emailAccountId: saved.id,
+        fromName: 'A',
+        fromAddress: 'a@example.com',
+        replyTo: null,
+        defaultCc: null,
+        defaultBcc: null,
+        brandKitId: null,
+        delayMs: null,
+        signature: null,
+      });
+      const template = await repos.templates.create({
+        name: 'T',
+        subject: 'S',
+        category: null,
+        editorMode: 'write',
+        document: { type: 'doc', content: [] },
+        documentVersion: 1,
+        defaultSenderProfileId: null,
+      });
+      const version = await repos.templates.snapshot(template.id, 'Sent');
+      const send = await repos.sends.create({
+        templateId: template.id,
+        templateVersionId: version.id,
+        senderProfileId: sender.id,
+        emailAccountId: saved.id,
+        settings: { delayMs: 0, dailyLimit: 10 },
+        sourceFileName: 'list.csv',
+        sourceFileSha256: 'x',
+        mapping: {},
+        recipients: [{ rowNo: 2, to: [who], cc: [], bcc: [], values: {}, attachments: [] }],
+      });
+      await repos.sends.setStatus(send.id, status);
+    };
+    await insert('one', 'finished', 'cleared-person@example.com');
+    await insert('two', 'paused', 'waiting-person@example.com');
+    const backup = opened.backupNow('manual');
+    const kept = `${file}.replaced-2026-09-20T09-00-00-000Z`;
+    copyFileSync(backup, kept);
+
+    expect(await repos.sends.deleteFinished(null)).toBe(1);
+    expect(opened.finishClearingHistory(null)).toEqual([]);
+
+    for (const path of [backup, kept, file, `${file}-wal`]) {
+      const bytes = existsSync(path) ? readFileSync(path) : Buffer.alloc(0);
+      expect(bytes.includes('cleared-person@example.com'), path).toBe(false);
+    }
+    expect(readFileSync(backup).includes('waiting-person@example.com')).toBe(true);
+    await opened.close();
+  });
+
+  it('says which copies it could not change', async () => {
+    const { opened, backupDir } = await setup();
+    mkdirSync(backupDir, { recursive: true });
+    const bad = 'postloom-manual-2026-09-24T09-00-00-000Z.sqlite';
+    writeFileSync(join(backupDir, bad), 'garbage'.repeat(100));
+    expect(opened.finishClearingHistory(null)).toEqual([bad]);
+    await opened.close();
   });
 });

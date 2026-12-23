@@ -1,8 +1,9 @@
 import { createRepositories, openDatabase, type OpenedDatabase } from '@postloom/db';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix, win32 } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { zipSync } from 'fflate';
 import { makeDocx } from '../../e2e/docx';
 import { makePng } from '../../e2e/png';
 import { importDocumentFile, pictureFilePath } from './document-import';
@@ -51,6 +52,14 @@ describe('importing a Word document', () => {
     expect((await repos.assets.read(id))?.mime).toBe('image/png');
   });
 
+  it('refuses one that unpacks to far more than a letter', async () => {
+    const file = join(folder, 'bomb.docx');
+    writeFileSync(file, zipSync({ 'word/document.xml': new Uint8Array(40 * 1024 * 1024) }));
+    await expect(importDocumentFile(file, { repos, codec })).rejects.toMatchObject({
+      messageKey: 'errors.wordTooBig',
+    });
+  });
+
   it('explains that old .doc files need saving as .docx', async () => {
     const file = join(folder, 'old.doc');
     writeFileSync(file, 'x');
@@ -84,6 +93,45 @@ describe('importing an HTML email', () => {
     expect(imported.html).toContain('alt="Our &quot;logo&quot;"');
     expect(imported.html).toContain('src="../secret.png"');
     expect(imported.html).toContain('src="https://example.org/web.png"');
+  });
+
+  it('never follows a shortcut that came with the email', async () => {
+    const elsewhere = mkdtempSync(join(tmpdir(), 'postloom-elsewhere-'));
+    try {
+      const mail = join(folder, 'mail');
+      mkdirSync(mail);
+      writeFileSync(join(elsewhere, 'a.png'), makePng(20, 10, [1, 2, 3]));
+      writeFileSync(join(mail, 'real.png'), makePng(20, 10, [1, 2, 3]));
+      symlinkSync(elsewhere, join(mail, 'images'), 'junction');
+      const file = join(mail, 'mail.html');
+      writeFileSync(file, '<img src="images/a.png"><img src="real.png">');
+      const imported = await importDocumentFile(file, { repos, codec });
+      expect(imported.html).toContain('src="images/a.png"');
+      expect(imported.assetIds).toHaveLength(1);
+    } finally {
+      rmSync(elsewhere, { recursive: true, force: true });
+    }
+  });
+
+  it('tries only so many pictures, and is quick on unfinished tags', async () => {
+    let decoded = 0;
+    const broken: ImageCodec = {
+      decode: () => {
+        decoded += 1;
+        return null;
+      },
+    };
+    writeFileSync(join(folder, 'a.png'), makePng(2, 2, [1, 2, 3]));
+    const file = join(folder, 'many.html');
+    const tags = Array.from({ length: 1_000 }, (_, n) => `<img src="a.png?${String(n)}">`);
+    writeFileSync(file, tags.join(''));
+    await importDocumentFile(file, { repos, codec: broken });
+    expect(decoded).toBe(200);
+
+    writeFileSync(file, '<img'.repeat(400_000));
+    const started = performance.now();
+    await importDocumentFile(file, { repos, codec });
+    expect(performance.now() - started).toBeLessThan(3_000);
   });
 
   it('refuses very big HTML files', async () => {

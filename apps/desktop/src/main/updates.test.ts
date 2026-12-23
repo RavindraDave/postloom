@@ -82,6 +82,9 @@ describe('the new-version notice', () => {
       release('v8.0.0', {
         html_url: 'http://github.com/RavindraDave/postloom/releases/tag/v8.0.0',
       }),
+      release('v7.5.0', { html_url: `${RELEASES_PAGE}../../../evil/app/releases/tag/v7.5.0` }),
+      release('v7.4.0', { html_url: `${RELEASES_PAGE}%2e%2e/%2e%2e/evil/app/tag/v7.4.0` }),
+      release('v7.3.0', { html_url: `${RELEASES_PAGE}tag/..%2f..%2fevil` }),
       { tag_name: 'v7.0.0' },
     ]);
     expect((await updates.check()).state).toBe('upToDate');

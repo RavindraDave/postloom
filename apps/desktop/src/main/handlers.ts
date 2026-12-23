@@ -82,6 +82,7 @@ const noDataStore: DataStore = {
   },
   restoreOnRestart: () => undefined,
   openFolder: () => Promise.resolve(),
+  finishClearingHistory: () => [],
 };
 
 /** Without a real file picker (tests), picking a picture just cancels. */
@@ -219,7 +220,9 @@ export function createMainServices({
       const next = preferencesSchema.parse({ ...(await loadPreferences()), ...changes });
       await repos.settings.set(PREFERENCES_KEY, next);
       // A shorter History setting takes effect straight away.
-      if (changes.historyDays !== undefined) await applyHistoryRetention(repos, next.historyDays);
+      if (changes.historyDays !== undefined) {
+        await applyHistoryRetention(repos, next.historyDays, dataStore);
+      }
       return next;
     },
 

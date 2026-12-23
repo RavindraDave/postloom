@@ -85,7 +85,7 @@ export interface HoldReasons {
   /** People whose files to attach are missing, private or too big, by spreadsheet row. */
   attachments: {
     rowNo: number;
-    problem: 'attachmentMissing' | 'attachmentBlocked' | 'attachmentTooBig';
+    problem: 'attachmentMissing' | 'attachmentBlocked' | 'attachmentTooBig' | 'attachmentMoved';
   }[];
 }
 
@@ -364,7 +364,9 @@ export function createSendService(deps: SendServiceDeps) {
         attachments.push({
           rowNo: person.rowNo,
           problem:
-            code === 'attachmentBlocked' || code === 'attachmentTooBig'
+            code === 'attachmentBlocked' ||
+            code === 'attachmentTooBig' ||
+            code === 'attachmentMoved'
               ? code
               : 'attachmentMissing',
         });
@@ -604,6 +606,8 @@ export function createSendService(deps: SendServiceDeps) {
     },
 
     'sends:stop': async ({ id }) => {
+      // Stopped while the computer was going to sleep: waking must not start it again.
+      sleeping.delete(id);
       if (!runner.stop(id) && !askWhileStarting(id, 'stop')) {
         const send = await repos.sends.get(id);
         if (send.status !== 'finished') await repos.sends.setStatus(id, 'stopped');

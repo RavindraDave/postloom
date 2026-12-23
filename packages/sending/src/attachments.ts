@@ -1,6 +1,7 @@
 import { isSensitivePath, MAX_ATTACHMENT_BYTES } from '@postloom/core';
 import type { FileAttachment } from '@postloom/email';
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open, realpath, stat } from 'node:fs/promises';
 import { basename } from 'node:path';
 
 /** Why one person's email couldn't be made; recorded as their reason. */
@@ -14,41 +15,68 @@ export class BuildError extends Error {
   }
 }
 
+/** Opening for reading only, and (except on Windows) never through a shortcut. */
+const READ_NO_SHORTCUT = constants.O_RDONLY | ((constants.O_NOFOLLOW as number | undefined) ?? 0);
+
+/**
+ * The file must still be exactly where it was found when the person checked
+ * the send. If its path now leads somewhere else (it was replaced by a
+ * shortcut, say), the person never saw or approved that file.
+ */
+async function checkPlace(path: string): Promise<void> {
+  let real: string;
+  try {
+    real = await realpath(path);
+  } catch {
+    throw new BuildError('attachmentMissing');
+  }
+  if (isSensitivePath(path) || isSensitivePath(real)) throw new BuildError('attachmentBlocked');
+  if (real !== path) throw new BuildError('attachmentMoved');
+}
+
 /**
  * Checks a person's attachments without reading them: each must still be
- * there, be a file, not be a private file, and together they must fit in an
- * email. Returns where each file really is. Throws a `BuildError` saying
- * what is wrong.
+ * there and where it was, be a file, not be a private file, and together
+ * they must fit in an email. `paths` are the real paths found at the Check
+ * step. Throws a `BuildError` saying what is wrong.
  */
-export async function checkAttachments(paths: string[]): Promise<string[]> {
-  const found: string[] = [];
+export async function checkAttachments(paths: string[]): Promise<void> {
   let total = 0;
   for (const path of paths) {
-    let real: string;
-    try {
-      real = await realpath(path);
-    } catch {
-      throw new BuildError('attachmentMissing');
-    }
-    if (isSensitivePath(path) || isSensitivePath(real)) throw new BuildError('attachmentBlocked');
-    const info = await stat(real).catch(() => null);
+    await checkPlace(path);
+    const info = await stat(path).catch(() => null);
     if (!info?.isFile()) throw new BuildError('attachmentMissing');
     total += info.size;
     if (total > MAX_ATTACHMENT_BYTES) throw new BuildError('attachmentTooBig');
-    found.push(real);
   }
-  return found;
 }
 
 /**
  * Reads a person's attachments just before sending. They were checked when
  * the send started; they're checked again now, because files can change or
- * disappear in the meantime (and a shortcut could now point at a key file).
+ * disappear in the meantime. The size and kind are taken from the open file
+ * itself, so it can't be swapped between the check and the read.
  */
 export async function readAttachments(paths: string[]): Promise<FileAttachment[]> {
+  await checkAttachments(paths);
   const files: FileAttachment[] = [];
-  for (const real of await checkAttachments(paths)) {
-    files.push({ filename: basename(real), content: new Uint8Array(await readFile(real)) });
+  let left = MAX_ATTACHMENT_BYTES;
+  for (const path of paths) {
+    const file = await open(path, READ_NO_SHORTCUT).catch(() => {
+      throw new BuildError('attachmentMissing');
+    });
+    try {
+      const info = await file.stat();
+      if (!info.isFile()) throw new BuildError('attachmentMissing');
+      await checkPlace(path);
+      if (info.size > left) throw new BuildError('attachmentTooBig');
+      const content = new Uint8Array(await file.readFile());
+      left -= content.byteLength;
+      if (left < 0) throw new BuildError('attachmentTooBig');
+      files.push({ filename: basename(path), content });
+    } finally {
+      await file.close();
+    }
   }
   return files;
 }

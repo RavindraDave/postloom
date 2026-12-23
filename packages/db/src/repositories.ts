@@ -168,7 +168,20 @@ export function createRepositories(db: Kysely<Database>, options: RepositoryOpti
      * server it is for, so an old one is never left paired with a new server.
      */
     async update(id: Id, changes: EmailAccountChanges, secret?: Uint8Array): Promise<EmailAccount> {
-      const result = await db
+      if (!(await accounts.updateIf(id, changes, secret))) throw notFound('emailAccount', id);
+      return accounts.get(id);
+    },
+    /**
+     * As `update`, but only while the account still signs in to the same
+     * server in the same way (`expected`). Returns whether it was saved.
+     */
+    async updateIf(
+      id: Id,
+      changes: EmailAccountChanges,
+      secret?: Uint8Array,
+      expected?: Pick<EmailAccount, 'auth' | 'host'>,
+    ): Promise<boolean> {
+      let query = db
         .updateTable('email_accounts')
         .set({
           ...(changes.name !== undefined && { name: changes.name }),
@@ -184,10 +197,11 @@ export function createRepositories(db: Kysely<Database>, options: RepositoryOpti
           ...(secret !== undefined && { secret_ciphertext: secret }),
           updated_at: now(),
         })
-        .where('id', '=', id)
-        .executeTakeFirst();
-      if (result.numUpdatedRows === 0n) throw notFound('emailAccount', id);
-      return accounts.get(id);
+        .where('id', '=', id);
+      if (expected) {
+        query = query.where('auth', '=', expected.auth).where('host', '=', expected.host);
+      }
+      return (await query.executeTakeFirst()).numUpdatedRows > 0n;
     },
     /** Stores the keychain-encrypted password. Pass null to forget it. */
     async setSecret(id: Id, ciphertext: Uint8Array | null): Promise<void> {

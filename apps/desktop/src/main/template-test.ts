@@ -11,6 +11,7 @@ import { inlineImagesFor, senderBrand } from './brand';
 import { assertNotOnDoNotEmailList } from './do-not-email';
 import { readDocument, unsubscribeAddress } from './documents';
 import type { IpcHandlers } from './ipc-router';
+import { checkTestAllowed, countTest } from './limits';
 
 /** Marks test emails so they're never mistaken for the real thing. */
 export const TEST_SUBJECT_PREFIX = '[Test] ';
@@ -39,6 +40,7 @@ export function createTemplateTestHandler({
       const account = await repos.accounts.get(sender.emailAccountId);
       const recipient = to ?? account.address;
       await assertNotOnDoNotEmailList(repos, recipient);
+      await checkTestAllowed(repos, account);
 
       const brand = await senderBrand(repos, sender);
       const look = lookFromBrand(brand, sender.fromName, signatureFromStored(sender.signature));
@@ -57,6 +59,7 @@ export function createTemplateTestHandler({
         text,
         inlineImages: await inlineImagesFor(repos, assetIds),
       });
+      await countTest(repos, account);
       return { sentTo: recipient };
     },
   };

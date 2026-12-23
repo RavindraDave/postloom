@@ -63,6 +63,7 @@ function reasonKey(errorCode: string | null): string {
     'attachmentMissing',
     'attachmentBlocked',
     'attachmentTooBig',
+    'attachmentMoved',
   ];
   if (known.includes(code)) return `progress.reasons.${code}`;
   return code ? 'progress.reasons.uncertain' : 'progress.reasons.other';

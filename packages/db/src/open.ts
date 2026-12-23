@@ -3,7 +3,7 @@ import { Kysely } from 'kysely';
 import { Migrator, type MigrationResultSet } from 'kysely/migration';
 import { mkdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { createBackup, ensureDailyBackup } from './backups';
+import { createBackup, deleteHistoryFromCopies, ensureDailyBackup } from './backups';
 import { MIGRATIONS, migrationProvider } from './migrations';
 import { nodeSqliteDialect } from './node-sqlite-dialect';
 import type { Database } from './schema';
@@ -27,6 +27,12 @@ export interface OpenedDatabase {
   backupNow: (kind: string) => string;
   /** Takes today's backup if not taken yet and keeps the last 7. */
   ensureDailyBackup: () => string | null;
+  /**
+   * After sends were deleted from History: deletes them from backups and kept
+   * older databases too, and clears what SQLite still holds of them in its
+   * write-ahead file. Returns the names of copies it couldn't change.
+   */
+  finishClearingHistory: (before: string | null) => string[];
   close: () => Promise<void>;
 }
 
@@ -45,6 +51,8 @@ export async function openDatabase(options: OpenDatabaseOptions): Promise<Opened
   try {
     raw.exec('PRAGMA foreign_keys = ON;');
     raw.exec('PRAGMA busy_timeout = 5000;');
+    // Deleted people are overwritten with zeros, not just marked as free space.
+    raw.exec('PRAGMA secure_delete = ON;');
     if (options.file !== ':memory:') raw.exec('PRAGMA journal_mode = WAL;');
     const check = raw.prepare('PRAGMA quick_check;').get() as { quick_check?: string } | undefined;
     health = check?.quick_check ?? 'unknown';
@@ -108,6 +116,13 @@ export async function openDatabase(options: OpenDatabaseOptions): Promise<Opened
       if (!options.backupDir) return null;
       mkdirSync(options.backupDir, { recursive: true });
       return ensureDailyBackup(raw, options.backupDir, now());
+    },
+    finishClearingHistory: (before) => {
+      if (options.file === ':memory:') return [];
+      raw.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+      return options.backupDir
+        ? deleteHistoryFromCopies(options.file, options.backupDir, before)
+        : [];
     },
     close: () => db.destroy(),
   };

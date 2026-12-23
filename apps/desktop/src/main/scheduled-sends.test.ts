@@ -561,6 +561,25 @@ describe('sleep', () => {
   });
 });
 
+describe('stopped while the computer goes to sleep', () => {
+  it('stays stopped when it wakes', async () => {
+    const { sender } = await newAccount();
+    await app.handlers['senders:update']({ id: sender.id, delayMs: 60_000 });
+    const send = await app.handlers['sends:start'](await choices(sender.id, PEOPLE));
+    await vi.waitFor(() => {
+      expect(delivered).toHaveLength(1);
+    });
+    app.services.sends.pauseAll('sleep');
+    await until(send.id, (found) => found.pauseReason === 'sleep');
+    await app.handlers['sends:stop']({ id: send.id });
+    await app.handlers['senders:update']({ id: sender.id, delayMs: 0 });
+    await app.services.sends.wake();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect((await record(send.id)).status).toBe('stopped');
+    expect(delivered).toHaveLength(1);
+  });
+});
+
 describe('one send per email account', () => {
   /** A send that is going out slowly on the account, started by hand. */
   async function busyAccount() {

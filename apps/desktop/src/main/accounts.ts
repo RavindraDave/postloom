@@ -17,7 +17,14 @@ import {
 } from '@postloom/editor';
 import { compileMjml, sendEmail, verifySmtpAccount, type SmtpAccountConfig } from '@postloom/email';
 import { saveSenderBrand, senderBrand } from './brand';
-import { accountDailyLimit, confirmLimit, forgetLimitConfirmation, limitConfirmed } from './limits';
+import {
+  accountDailyLimit,
+  checkTestAllowed,
+  confirmLimit,
+  countTest,
+  forgetLimitConfirmation,
+  limitConfirmed,
+} from './limits';
 import { appSendingDefaults } from './preferences';
 import type { IpcHandlers } from './ipc-router';
 import {
@@ -334,7 +341,15 @@ export function createAccountHandlers({
       // Encrypted first: if the keychain refuses, nothing changes, and the old
       // password never ends up saved for the new server.
       const newSecret = password === undefined ? undefined : vault.encrypt(password);
-      await repos.accounts.update(id, changes, newSecret);
+      // Checking with the server takes seconds. If the account was signed in or
+      // moved meanwhile, saving would pair one server with the other's sign-in.
+      if (!(await repos.accounts.updateIf(id, changes, newSecret, current))) {
+        await repos.accounts.get(id); // Says so when it was deleted.
+        throw new AppError({
+          code: 'VALIDATION_FAILED',
+          messageKey: 'errors.accountChangedMeanwhile',
+        });
+      }
       if (connectionChanged) await repos.accounts.recordTest(id, true);
       if (aboveProvider && confirmLimitAboveProvider && presetLimit !== null) {
         await confirmLimit(repos, id, changes.dailyLimit ?? 0, presetLimit);
@@ -452,6 +467,7 @@ export function createAccountHandlers({
       const account = await repos.accounts.get(id);
       // The account's own address: its sign-in name may be a word like "apikey".
       const recipient = to ?? account.address;
+      await checkTestAllowed(repos, account);
       const { html, text } = await compileMjml(writeDocumentToMjml(TEST_EMAIL));
       await smtp.send(await savedConfig(account), {
         from: { name: 'Postloom', address: account.address },
@@ -460,6 +476,7 @@ export function createAccountHandlers({
         html,
         text,
       });
+      await countTest(repos, account);
       await repos.accounts.recordTest(id, true);
       return { sentTo: recipient };
     },

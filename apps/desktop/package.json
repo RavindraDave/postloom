@@ -58,6 +58,7 @@
     "electron": "44.12.2",
     "electron-builder": "26.18.0",
     "electron-vite": "5.0.0",
+    "fflate": "0.8.4",
     "i18next": "26.4.2",
     "postcss": "8.5.35",
     "postcss-preset-mantine": "1.18.0",

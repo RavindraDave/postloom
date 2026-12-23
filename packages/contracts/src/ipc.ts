@@ -472,7 +472,12 @@ export const holdReasonsSchema = z.object({
     .array(
       z.object({
         rowNo: z.number().int(),
-        problem: z.enum(['attachmentMissing', 'attachmentBlocked', 'attachmentTooBig']),
+        problem: z.enum([
+          'attachmentMissing',
+          'attachmentBlocked',
+          'attachmentTooBig',
+          'attachmentMoved',
+        ]),
       }),
     )
     .max(25_000),

@@ -1,9 +1,11 @@
-import { copyFileSync, existsSync, readdirSync, rmSync, statSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { copyFileSync, existsSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 const PREFIX = 'postloom-';
 const SUFFIX = '.sqlite';
+/** Added to a backup's name until its passwords are removed. */
+const UNFINISHED = '.unfinished';
 
 export interface BackupInfo {
   path: string;
@@ -17,14 +19,37 @@ export interface BackupInfo {
 /**
  * Writes a consistent copy of the open database (`VACUUM INTO`) and removes
  * stored passwords from the copy: they are tied to this computer's keychain
- * and must never travel inside a backup file (PLAN.md §7.3).
+ * and must never travel inside a backup file (PLAN.md §7.3). The copy only gets
+ * a backup's name once they are gone, so a crash part-way never leaves a
+ * backup with passwords in it.
  */
 export function createBackup(raw: DatabaseSync, backupDir: string, kind: string, at: Date): string {
   const stamp = at.toISOString().replace(/[:.]/g, '-');
   const path = join(backupDir, `${PREFIX}${safeKind(kind)}-${stamp}${SUFFIX}`);
-  raw.prepare('VACUUM INTO ?').run(path);
+  removeUnfinished(backupDir);
+  const unfinished = `${path}${UNFINISHED}`;
+  try {
+    raw.prepare('VACUUM INTO ?').run(unfinished);
+    removeSecrets(unfinished);
+    renameSync(unfinished, path);
+  } catch (error) {
+    rmSync(unfinished, { force: true });
+    throw error;
+  }
+  return path;
+}
 
-  const copy = new DatabaseSync(path);
+function removeUnfinished(backupDir: string): void {
+  if (!existsSync(backupDir)) return;
+  for (const name of readdirSync(backupDir)) {
+    if (name.startsWith(PREFIX) && /\.unfinished(-journal|-wal|-shm)?$/.test(name)) {
+      rmSync(join(backupDir, name), { force: true });
+    }
+  }
+}
+
+function removeSecrets(file: string): void {
+  const copy = new DatabaseSync(file);
   try {
     const hasAccounts = copy
       .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'email_accounts'")
@@ -36,7 +61,55 @@ export function createBackup(raw: DatabaseSync, backupDir: string, kind: string,
   } finally {
     copy.close();
   }
-  return path;
+}
+
+/**
+ * Deletes finished and stopped sends, and their people, from every backup and
+ * every kept older database too (all of them, or those made before `before`):
+ * someone who clears History means everywhere. Returns the files it couldn't
+ * change, e.g. damaged ones.
+ */
+export function deleteHistoryFromCopies(
+  databaseFile: string,
+  backupDir: string,
+  before: string | null,
+): string[] {
+  const folder = dirname(databaseFile);
+  const replaced = existsSync(folder)
+    ? readdirSync(folder)
+        .filter((name) => /\.replaced-[\dTZ-]+$/.test(name))
+        .filter((name) => name.startsWith(basename(databaseFile)))
+        .map((name) => join(folder, name))
+    : [];
+  const failed: string[] = [];
+  for (const file of [...listBackups(backupDir).map((backup) => backup.path), ...replaced]) {
+    try {
+      deleteHistoryFrom(file, before);
+    } catch {
+      failed.push(basename(file));
+    }
+  }
+  return failed;
+}
+
+function deleteHistoryFrom(file: string, before: string | null): void {
+  const copy = new DatabaseSync(file);
+  try {
+    copy.exec('PRAGMA foreign_keys = ON;');
+    const hasSends = copy
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sends'")
+      .get();
+    if (!hasSends) return;
+    const { changes } = copy
+      .prepare(
+        "DELETE FROM sends WHERE status IN ('finished', 'stopped') AND (? IS NULL OR created_at < ?)",
+      )
+      .run(before, before);
+    // Rewrites the file, so the deleted rows aren't still readable inside it.
+    if (Number(changes) > 0) copy.exec('VACUUM;');
+  } finally {
+    copy.close();
+  }
 }
 
 /** Takes today's daily backup if there isn't one yet, and keeps the newest `keep`. */

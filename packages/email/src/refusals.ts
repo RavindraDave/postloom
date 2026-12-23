@@ -157,6 +157,12 @@ export function recogniseRefusal(error: unknown): EmailRefusal | null {
   const reply = field(error, 'response');
   if (typeof status !== 'number' || status < 400 || typeof reply !== 'string') return null;
   const enhanced = enhancedCodeOf(reply);
+  // Providers repeat the person's address, which may contain any words at all.
+  const wording = reply
+    .slice(0, 4_000)
+    .split(/\s+/)
+    .filter((word) => !word.includes('@'))
+    .join(' ');
   // A refused sign-in is never about the person being emailed, whatever its codes.
   const signingIn = field(error, 'code') === 'EAUTH' || SIGN_IN_STATUS.has(status);
 
@@ -164,8 +170,8 @@ export function recogniseRefusal(error: unknown): EmailRefusal | null {
     if (signingIn && ABOUT_ONE_PERSON.has(rule.refusal)) continue;
     if (rule.status && !rule.status.includes(status)) continue;
     if (rule.enhanced && !rule.enhanced.includes(enhanced)) continue;
-    if (rule.text && !rule.text.test(reply)) continue;
-    if (rule.unless?.test(reply)) continue;
+    if (rule.text && !rule.text.test(wording)) continue;
+    if (rule.unless?.test(wording)) continue;
     return rule.refusal;
   }
   return null;

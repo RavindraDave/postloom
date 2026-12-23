@@ -70,12 +70,41 @@ found and fixed, each with a test:
 The Windows fixes were tested with Windows path rules, not against a real
 file server.
 
+### Second pass, with a different method
+
+The app's core (everything except its screens) was then read again with
+Cloudflare's open-source security audit method: one reviewer per group of files,
+a separate check that tried to disprove each finding, and a pass for problems
+that span several files. Again no high or critical findings. What was fixed,
+each with a test unless noted:
+
+| Severity | Problem | Fix |
+|---|---|---|
+| Medium | A connection lost after the server had a whole email, but before it answered, was read as "never connected", so the email could be sent twice | An email whose content had started to go out is always "uncertain" (`email/mailer.ts`) |
+| Medium | Some password and sign-in files weren't on the private-file list, and Windows' other ways to write a file name got past it | Longer list; names checked as Windows would open them (`core/domain/attachments.ts`) |
+| Medium | A file replaced by a shortcut after the check was followed when sending | The path must still lead to the file that was checked (`sending/attachments.ts`) |
+| Low | A second copy of Postloom ran its start-up steps on the first one's database before closing | It stops before touching any data (`main/index.ts`) |
+| Low | Cleared History stayed in backups, in databases kept after a restore, and in the database's free space | Removed from all of them (`db/backups.ts`, `db/open.ts`) |
+| Low | A backup interrupted part-way could still hold the encrypted passwords | It gets a backup's name only once they are removed |
+| Low | Editing an account while it was being signed in to could pair it with the wrong server | Saved only if the account hasn't changed meanwhile |
+| Low | A send stopped as the computer went to sleep started again on waking | Forgotten when stopped |
+| Low | No wait between emails while every one was refused | The wait applies after every try |
+| Low | Test emails ignored the daily limit | They count, and stop at it |
+| Low | Words in a person's address could be read as the provider's own limit and pause the send | Addresses are left out before a reply is read |
+| Low | Small harmful files (Word, Excel, CSV, pictures, HTML, pasted text) could freeze the app or use up its memory | Unpacked size, rows, columns, pixels and tries are limited before the work starts |
+| Low | A shortcut next to an imported HTML email was followed before it was checked | Never followed |
+| Low | The new-version link could leave the project's pages through `..` | Worked out as a browser would, then checked |
+| Low | A version tag could build code that was never reviewed, and package code ran with permission to change the release | The tag must be on `main`; a separate job, which runs no project code, attaches the files. Checked by reading; first used at the next release |
+
 ## Accepted risks
 
 | Risk | Why accepted | What lowers it |
 |---|---|---|
 | macOS and GitHub Windows builds aren't signed by a known publisher, so a look-alike download can't be told apart by its signature | D10: no paid certificates for 1.0 | Downloads only from the project's GitHub Releases, with published checksums; the Microsoft Store version for Windows; revisit Apple signing if Mac users grow |
 | No automatic updates on macOS, so people may stay on an old version | Updating an unsigned app automatically would mean running unsigned code | A new-version notice (Phase 6) that links to the download page |
+| On macOS, another program the person already runs could load itself into Postloom | The hardened runtime needs testing on real Macs with a build that isn't signed by a known publisher | The fuses above; to be tried on a real Mac |
+| On Linux without a keyring, saved passwords are only lightly protected | The person is told when connecting an account | A keyring; a "don't remember password" choice is planned |
+| Deleting History can't reach copies of the data made outside Postloom (Time Machine, a synced folder), or remains of old files on the disk itself | Outside the app's control | Disk encryption |
 | A passwordless, unlocked computer exposes the recipient lists and history in the database | The database isn't encrypted in 1.0 | History retention and "Clear history"; disk encryption guidance in the user guide; optional database encryption is planned for 1.x |
 
 ## Still to do

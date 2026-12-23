@@ -170,7 +170,8 @@ export async function runSend(options: EngineOptions): Promise<Outcome> {
 
   await store.setStatus('sending');
   await progress(true);
-  let sentBefore = false;
+  /** Whether the provider has been asked to take an email yet (it may have refused). */
+  let triedBefore = false;
   let doubtfulInARow = 0;
   let refusedInARow = 0;
 
@@ -188,7 +189,7 @@ export async function runSend(options: EngineOptions): Promise<Outcome> {
     if ((await store.sentToday()) >= options.dailyLimit) return pause('dailyLimit');
 
     // The gap between emails, so the provider doesn't see a burst.
-    if (sentBefore && options.delayMs > 0) {
+    if (triedBefore && options.delayMs > 0) {
       await sleep(options.delayMs);
       const afterWait = await stopOrPause();
       if (afterWait) return afterWait;
@@ -231,6 +232,7 @@ export async function runSend(options: EngineOptions): Promise<Outcome> {
       const started = now();
       let result: SendResult | null = null;
       let failure: SendFailure | null = null;
+      triedBefore = true;
       try {
         result = await options.send(email);
       } catch (error) {
@@ -242,7 +244,6 @@ export async function runSend(options: EngineOptions): Promise<Outcome> {
         await store.markSent(person.id, result.messageId);
         await store.recordSent();
         sendTimeMs = Math.max(1, now() - started);
-        sentBefore = true;
         doubtfulInARow = 0;
         refusedInARow = 0;
         break;
