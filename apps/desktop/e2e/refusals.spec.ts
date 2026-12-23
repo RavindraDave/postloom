@@ -143,7 +143,11 @@ test("pauses at the provider's own daily limit, fails nobody, and carries on wit
   await expectAccessible(page, "a send paused at the provider's limit");
 
   // Still over the limit: carrying on pauses again, and still nobody new is failed.
+  const refusedBefore = mail.limitRefusals();
   await page.getByRole('button', { name: 'Carry on sending' }).click();
+  // The button stays for a moment after the click, so wait for the provider to
+  // refuse again first: lifting the limit any sooner would let this try through.
+  await expect.poll(() => mail.limitRefusals(), { timeout: 20_000 }).toBeGreaterThan(refusedBefore);
   await expect(page.getByRole('button', { name: 'Carry on sending' })).toBeVisible({
     timeout: 20_000,
   });

@@ -13,6 +13,8 @@ export interface TestMailServer {
   /** PEM of the test CA that signed the server's certificate. */
   caPem: string;
   received: ReceivedEmail[];
+  /** How many times the `limit` option has refused so far. */
+  limitRefusals: () => number;
   /** Stops refusing for the `limit` option (the provider's limit has reset). */
   liftLimit(): void;
   close(): Promise<void>;
@@ -77,6 +79,7 @@ export async function startTestMailServer(
 
   const received: ReceivedEmail[] = [];
   let limitLifted = false;
+  let limitRefusals = 0;
   const refusal = ({ status, text }: Refusal) =>
     Object.assign(new Error(text), { responseCode: status });
 
@@ -122,6 +125,7 @@ export async function startTestMailServer(
         return;
       }
       if (options.limit && !limitLifted && received.length >= options.limit.after) {
+        limitRefusals += 1;
         callback(refusal(options.limit));
         return;
       }
@@ -153,6 +157,7 @@ export async function startTestMailServer(
     port,
     caPem: ca.cert,
     received,
+    limitRefusals: () => limitRefusals,
     liftLimit: () => {
       limitLifted = true;
     },

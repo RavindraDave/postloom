@@ -14,7 +14,10 @@ test('backs up on request and keeps History and sending settings after a restart
   await expect(page.getByText('Backup saved.')).toBeVisible();
   await expect(backups.getByText('You made it')).toBeVisible();
 
-  await page.getByRole('combobox', { name: /Keep sends in History for/ }).click();
+  const keepFor = page.getByRole('combobox', { name: /Keep sends in History for/ });
+  await keepFor.click();
+  // Says whether the list never opened, or opened without its choices.
+  await expect(keepFor).toHaveAttribute('aria-expanded', 'true');
   await page.getByRole('option', { name: '1 year' }).click();
   await expect(page.getByRole('combobox', { name: /Keep sends in History for/ })).toHaveValue(
     '1 year',
