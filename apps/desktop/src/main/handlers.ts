@@ -47,6 +47,7 @@ export interface HandlerDeps extends Omit<AccountDeps, 'repos'>, Partial<Omit<As
   pickDocumentPath?: () => Promise<string | null>;
   /** Shows the computer's file picker for a spreadsheet; null if cancelled. */
   pickSpreadsheetFile?: RecipientDeps['pickSpreadsheetFile'];
+  readSpreadsheetFile?: RecipientDeps['readSpreadsheetFile'];
   /** Reads Word files and spreadsheets; defaults to this process (tests). */
   reader?: FileReader;
   todayUtc?: RecipientDeps['todayUtc'];
@@ -106,6 +107,7 @@ export function createMainServices({
   pickImageFile,
   pickDocumentPath = () => Promise.resolve(null),
   pickSpreadsheetFile = () => Promise.resolve(null),
+  readSpreadsheetFile,
   reader = inProcessReader,
   todayUtc,
   createSendRunner,
@@ -127,6 +129,7 @@ export function createMainServices({
   const lists = createListService({
     repos,
     pickSpreadsheetFile,
+    ...(readSpreadsheetFile && { readSpreadsheetFile }),
     reader,
     ...(todayUtc && { todayUtc }),
   });

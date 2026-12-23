@@ -165,6 +165,13 @@
         ]
       },
       {
+        "heading": "Using the same list again",
+        "body": [
+          "Once you've chosen a file, choose Save this list for next time and give it a name. It then appears under Saved lists in Send emails.",
+          "Postloom remembers where the file is, the sheet and the columns, and reads the file again each time. If you move or rename the file, choose it again and save it under the same name."
+        ]
+      },
+      {
         "heading": "What Postloom checks",
         "body": [
           "Before anything is sent, Postloom checks every row: addresses that aren't valid, empty details, repeated addresses, people on your “Do not email” list, today's limit, and attachments. Anything that must be fixed stops the send until it's fixed or left out."

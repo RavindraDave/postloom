@@ -10,6 +10,7 @@ import { WizardSteps } from '../../components/WizardSteps';
 import { CheckStep } from './CheckStep';
 import { ConfirmStep } from './ConfirmStep';
 import { RecipientsStep, type PickedList } from './RecipientsStep';
+import type { OpenedList } from './SavedLists';
 import { TemplateStep } from './TemplateStep';
 
 const STEPS = ['recipients', 'template', 'check', 'send'] as const;
@@ -26,6 +27,7 @@ export function SendPage() {
   const [step, setStep] = useState<Step>('recipients');
   const [list, setList] = useState<PickedList | null>(null);
   const [sheet, setSheet] = useState('');
+  const [opened, setOpened] = useState<OpenedList | null>(null);
   // Null until the person changes something: until then the main process's guess is used.
   const [mapping, setMapping] = useState<ColumnMappingInfo | null>(null);
   const [fieldMap, setFieldMap] = useState<FieldMapInfo | null>(null);
@@ -71,6 +73,7 @@ export function SendPage() {
   const resetList = (next: PickedList | null, nextSheet: string) => {
     setList(next);
     setSheet(nextSheet);
+    setOpened(null);
     setMapping(null);
     setFieldMap(null);
     setSkipRows([]);
@@ -95,6 +98,12 @@ export function SendPage() {
           sheet={sheet}
           inspected={addresses}
           mapping={effectiveMapping}
+          opened={opened}
+          onOpened={(next) => {
+            resetList(next.list, next.sheet);
+            setMapping(next.mapping);
+            setOpened(next);
+          }}
           onPicked={(picked) => {
             resetList(picked, picked.sheets[0]?.name ?? '');
           }}

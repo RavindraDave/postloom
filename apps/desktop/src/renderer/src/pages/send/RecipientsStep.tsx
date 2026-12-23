@@ -15,8 +15,9 @@ import { IconAlertTriangle, IconFileSpreadsheet } from '@tabler/icons-react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { errorKey } from '../../api/ipc';
-import { usePickList } from '../../api/queries';
+import { useOpenSavedList, usePickList } from '../../api/queries';
 import { EmptyState } from '../../components/EmptyState';
+import { SavedLists, SaveList, type OpenedList } from './SavedLists';
 import classes from './SendPage.module.css';
 
 export type PickedList = NonNullable<IpcOutput<'recipients:pick'>>;
@@ -27,7 +28,10 @@ interface RecipientsStepProps {
   sheet: string;
   inspected: UseQueryResult<InspectedList>;
   mapping: ColumnMappingInfo | null;
+  /** The saved list this came from, if any. */
+  opened: OpenedList | null;
   onPicked: (list: PickedList) => void;
+  onOpened: (opened: OpenedList) => void;
   onSheet: (sheet: string) => void;
   onMapping: (mapping: ColumnMappingInfo) => void;
 }
@@ -40,12 +44,15 @@ export function RecipientsStep({
   sheet,
   inspected,
   mapping,
+  opened,
   onPicked,
+  onOpened,
   onSheet,
   onMapping,
 }: RecipientsStepProps) {
   const { t } = useTranslation();
   const pick = usePickList();
+  const openSaved = useOpenSavedList();
 
   const choose = (label: string, variant: 'filled' | 'default') => (
     <Button
@@ -54,6 +61,7 @@ export function RecipientsStep({
       leftSection={<IconFileSpreadsheet size={18} />}
       loading={pick.isPending}
       onClick={() => {
+        openSaved.reset();
         pick.mutate(undefined, {
           onSuccess: (picked) => {
             if (picked) onPicked(picked);
@@ -65,7 +73,17 @@ export function RecipientsStep({
     </Button>
   );
 
-  const error = pick.error ?? inspected.error;
+  const savedLists = (
+    <SavedLists
+      opening={openSaved.isPending ? openSaved.variables.id : null}
+      onOpen={(id) => {
+        pick.reset();
+        openSaved.mutate({ id }, { onSuccess: onOpened });
+      }}
+    />
+  );
+
+  const error = pick.error ?? openSaved.error ?? inspected.error;
   const alert = error && (
     <Alert color="red" icon={<IconAlertTriangle />} role="alert">
       {t(errorKey(error))}
@@ -76,6 +94,7 @@ export function RecipientsStep({
     return (
       <Stack gap="md">
         {alert}
+        {savedLists}
         <EmptyState
           title={t('send.list.emptyTitle')}
           description={t('send.list.emptyBody')}
@@ -92,6 +111,11 @@ export function RecipientsStep({
   return (
     <Stack gap="lg">
       {alert}
+      {opened?.columnsChanged && (
+        <Alert color="yellow" icon={<IconAlertTriangle />} role="status">
+          {t('send.list.columnsChanged')}
+        </Alert>
+      )}
       <Paper withBorder radius="lg" p="lg">
         <Group justify="space-between" align="flex-start">
           <Stack gap={4}>
@@ -121,7 +145,19 @@ export function RecipientsStep({
             }}
           />
         )}
+        {mapping?.to && (
+          <Group mt="md">
+            <SaveList
+              key={`${list.token} ${sheet}`}
+              list={list}
+              sheet={sheet}
+              mapping={mapping}
+              savedAs={opened?.name ?? null}
+            />
+          </Group>
+        )}
       </Paper>
+      {savedLists}
 
       {inspected.isPending && (
         <Group gap="sm">

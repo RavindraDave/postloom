@@ -1,3 +1,4 @@
+import { AppError } from '@postloom/core';
 import { createRepositories, openDatabase, type OpenedDatabase } from '@postloom/db';
 import type { OutgoingEmail, SmtpAccountConfig } from '@postloom/email';
 import { STARTER_GALLERY } from '@postloom/editor';
@@ -9,7 +10,8 @@ import { fakeVault } from './test-fakes';
 let opened: OpenedDatabase;
 let handlers: IpcHandlers;
 let repos: ReturnType<typeof createRepositories>;
-let picked: { name: string; bytes: Uint8Array } | null;
+let picked: { name: string; bytes: Uint8Array; path?: string } | null;
+let onDisk: Map<string, string>;
 let send: ReturnType<
   typeof vi.fn<
     (
@@ -33,6 +35,7 @@ const LIST = [
 
 beforeEach(async () => {
   picked = csv(LIST);
+  onDisk = new Map();
   opened = await openDatabase({ file: ':memory:' });
   send = vi.fn(() => Promise.resolve({ messageId: '<1@test>', accepted: [], rejected: [] }));
   repos = createRepositories(opened.db);
@@ -42,6 +45,12 @@ beforeEach(async () => {
     vault: fakeVault(),
     smtp: { verify: () => Promise.resolve(), send },
     pickSpreadsheetFile: () => Promise.resolve(picked),
+    readSpreadsheetFile: (path) => {
+      const text = onDisk.get(path);
+      return text === undefined
+        ? Promise.reject(new AppError({ code: 'NOT_FOUND', messageKey: 'errors.savedListMissing' }))
+        : Promise.resolve({ ...csv(text), path });
+    },
     todayUtc: () => TODAY,
   });
 });
@@ -106,6 +115,115 @@ describe('picking a list', () => {
     await expect(
       handlers['recipients:inspect']({ ...ref, token: '00000000-0000-4000-8000-000000000000' }),
     ).rejects.toMatchObject({ messageKey: 'errors.listGone' });
+  });
+});
+
+describe('saved lists', () => {
+  const PATH = '/home/asha/Private/invoices.csv';
+  const mapping = { to: 'Email', cc: null, bcc: null, enabled: null, attachments: null };
+
+  async function save(name = 'Customers', path = PATH) {
+    onDisk.set(path, LIST);
+    picked = { ...csv(LIST), path };
+    const { list } = await setUp();
+    await handlers['recipients:save']({ token: list.token, sheet: 'invoices', name, mapping });
+    const saved = await handlers['recipients:saved'](undefined);
+    return { list, saved, id: saved.find((one) => one.name === name)?.id ?? '' };
+  }
+
+  it('reads the file again each time, and keeps nobody’s details', async () => {
+    const { saved, id } = await save();
+    expect(saved).toEqual([
+      {
+        id: expect.any(String) as string,
+        name: 'Customers',
+        fileName: 'invoices.csv',
+        sheet: 'invoices',
+      },
+    ]);
+    expect(JSON.stringify(await repos.settings.get('send:savedLists', null))).not.toContain(
+      'asha@',
+    );
+
+    onDisk.set(PATH, `${LIST}\neve@example.com,Eve,INV-6,£2,6 Oct`);
+    const opened = await handlers['recipients:openSaved']({ id });
+    expect(opened).toMatchObject({
+      name: 'Customers',
+      sheet: 'invoices',
+      mapping,
+      columnsChanged: false,
+      list: { sheets: [{ name: 'invoices', rowCount: 6 }] },
+    });
+    // The screen never learns which folder it is in.
+    expect(JSON.stringify([saved, opened])).not.toContain('Private');
+  });
+
+  it('says when the columns it used have changed', async () => {
+    const { id } = await save();
+    onDisk.set(PATH, 'Mail,Email address,Send?\nx,asha@example.com,no');
+    expect(await handlers['recipients:openSaved']({ id })).toMatchObject({
+      columnsChanged: true,
+      mapping: { enabled: 'Send?' },
+    });
+    // A new column that changes nothing is no reason to ask.
+    onDisk.set(PATH, 'Email,First Name,Notes\nasha@example.com,Asha,x');
+    expect(await handlers['recipients:openSaved']({ id })).toMatchObject({
+      columnsChanged: false,
+      mapping,
+    });
+  });
+
+  it('keeps a choice the guess would make differently, while the columns are the same', async () => {
+    const text = 'Email,Send?\nasha@example.com,no';
+    onDisk.set(PATH, text);
+    picked = { ...csv(text), path: PATH };
+    const list = await handlers['recipients:pick'](undefined);
+    await handlers['recipients:save']({
+      token: list?.token ?? '',
+      sheet: 'invoices',
+      name: 'All',
+      mapping,
+    });
+    const [saved] = await handlers['recipients:saved'](undefined);
+    expect(await handlers['recipients:openSaved']({ id: saved?.id ?? '' })).toMatchObject({
+      columnsChanged: false,
+      mapping: { enabled: null },
+    });
+  });
+
+  it('explains a file or a sheet that has gone, and keeps the list', async () => {
+    const { id } = await save();
+    const all = await repos.settings.get<object[]>('send:savedLists', []);
+    await repos.settings.set('send:savedLists', [{ ...all[0], sheet: 'Old' }]);
+    await expect(handlers['recipients:openSaved']({ id })).rejects.toMatchObject({
+      messageKey: 'errors.savedListSheet',
+    });
+    onDisk.clear();
+    await expect(handlers['recipients:openSaved']({ id })).rejects.toMatchObject({
+      messageKey: 'errors.savedListMissing',
+    });
+    expect(await handlers['recipients:saved'](undefined)).toHaveLength(1);
+  });
+
+  it('replaces one with the same name or the same sheet, and removes one', async () => {
+    const { list } = await save('Customers');
+    const names = async () =>
+      (await handlers['recipients:saved'](undefined)).map((one) => one.name);
+    const again = { token: list.token, sheet: 'invoices', mapping };
+    await handlers['recipients:save']({ ...again, name: 'Clients' });
+    expect(await names()).toEqual(['Clients']);
+
+    onDisk.set('/b/invoices.csv', LIST);
+    picked = { ...csv(LIST), path: '/b/invoices.csv' };
+    const other = await handlers['recipients:pick'](undefined);
+    await handlers['recipients:save']({ ...again, token: other?.token ?? '', name: 'Bills' });
+    expect(await names()).toEqual(['Bills', 'Clients']);
+    await handlers['recipients:save']({ ...again, token: other?.token ?? '', name: 'clients' });
+    expect(await names()).toEqual(['clients']);
+
+    const [left] = await handlers['recipients:saved'](undefined);
+    await handlers['recipients:forgetSaved']({ id: left?.id ?? '' });
+    expect(await names()).toEqual([]);
   });
 });
 

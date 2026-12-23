@@ -356,6 +356,15 @@ const listRefSchema = z.object({
   templateId: idSchema.optional(),
 });
 
+/** Most saved lists kept at once. */
+export const MAX_SAVED_LISTS = 100;
+
+const pickedListSchema = z.object({
+  token: z.uuid(),
+  fileName: z.string(),
+  sheets: z.array(z.object({ name: z.string(), rowCount: z.number().int() })),
+});
+
 const listChoicesSchema = listRefSchema.extend({
   mapping: columnMappingSchema,
   fieldMap: fieldMapSchema,
@@ -693,16 +702,38 @@ export const ipcContract = {
   'templates:restore': { input: byId, output: ok },
   'templates:versions': { input: byId, output: z.array(templateVersionSchema) },
   /** Opens the computer's file picker for a spreadsheet; null if cancelled. */
-  'recipients:pick': {
+  'recipients:pick': { input: z.undefined(), output: pickedListSchema.nullable() },
+  /** Saved lists: a name for a spreadsheet, never the people in it or its folder. */
+  'recipients:saved': {
     input: z.undefined(),
-    output: z
-      .object({
-        token: z.uuid(),
-        fileName: z.string(),
-        sheets: z.array(z.object({ name: z.string(), rowCount: z.number().int() })),
-      })
-      .nullable(),
+    output: z.array(
+      z.object({ id: z.uuid(), name: z.string(), fileName: z.string(), sheet: z.string() }),
+    ),
   },
+  /** Remembers where a picked list's file is and which columns to use. */
+  'recipients:save': {
+    input: z.object({
+      token: z.uuid(),
+      sheet: z.string().max(200),
+      name: z.string().trim().min(1).max(80),
+      mapping: columnMappingSchema,
+    }),
+    output: ok,
+  },
+  /** Reads a saved list's spreadsheet again, as it is now. */
+  'recipients:openSaved': {
+    input: z.object({ id: z.uuid() }),
+    output: z.object({
+      list: pickedListSchema,
+      name: z.string(),
+      sheet: z.string(),
+      mapping: columnMappingSchema,
+      /** Its columns aren't what they were, so other ones were picked. */
+      columnsChanged: z.boolean(),
+    }),
+  },
+  /** Forgets a saved list; the spreadsheet itself isn't touched. */
+  'recipients:forgetSaved': { input: z.object({ id: z.uuid() }), output: ok },
   /** The sheet's columns, a sample of rows and the best guess at matching them. */
   'recipients:inspect': {
     input: listRefSchema,
@@ -972,6 +1003,10 @@ export interface PostloomApi {
   };
   recipients: {
     pick: Call<'recipients:pick'>;
+    saved: Call<'recipients:saved'>;
+    save: Call<'recipients:save'>;
+    openSaved: Call<'recipients:openSaved'>;
+    forgetSaved: Call<'recipients:forgetSaved'>;
     inspect: Call<'recipients:inspect'>;
     check: Call<'recipients:check'>;
     row: Call<'recipients:row'>;

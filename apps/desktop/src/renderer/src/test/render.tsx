@@ -194,6 +194,18 @@ export function mockApi(overrides: DeepPartial<PostloomApi> = {}): PostloomApi {
     },
     recipients: {
       pick: vi.fn(() => ok(SAMPLE_LIST)),
+      saved: vi.fn(() => ok([])),
+      save: vi.fn(() => ok({ ok: true as const })),
+      openSaved: vi.fn(() =>
+        ok({
+          list: SAMPLE_LIST,
+          name: 'Customers',
+          sheet: 'Sheet1',
+          mapping: { to: 'Email', cc: null, bcc: null, enabled: null, attachments: null },
+          columnsChanged: false,
+        }),
+      ),
+      forgetSaved: vi.fn(() => ok({ ok: true as const })),
       inspect: vi.fn(() =>
         ok({
           headers: ['Email', 'First Name', 'Invoice No'],
