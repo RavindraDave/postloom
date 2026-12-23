@@ -239,6 +239,9 @@ Your list is an Excel (`.xlsx`) or CSV file:
 Older `.xls` files need saving as `.xlsx` first (in Excel: File → Save As →
 "Excel Workbook"); Postloom tells you so if you pick one.
 
+Dates in an Excel file come in as `2026-12-23`, and times as `14:30`, however
+Excel shows them.
+
 | Email | First Name | Invoice No | Amount | Due Date | Send? |
 |---|---|---|---|---|---|
 | rahul.mehta@example.com | Rahul | INV-1001 | ₹12,400 | 1 October | yes |

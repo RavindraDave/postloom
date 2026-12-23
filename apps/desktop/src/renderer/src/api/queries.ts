@@ -496,17 +496,21 @@ export function useSend(id: string) {
   });
 }
 
-/** Recent sends, newest first. */
+/** How often the list of sends is looked at again while one of them is going out. */
+const SENDS_REFRESH_MS = 1000;
+
+/** Recent sends, newest first. Kept up to date while one is going out or will start by itself. */
 export function useSends() {
   return useQuery({
     queryKey: ['sends'] as const,
     queryFn: () => unwrap(window.postloom.sends.list()),
-    refetchInterval: (query) =>
-      query.state.data?.some(
-        (send) => send.schedule === 'scheduled' || send.schedule === 'carryingOn',
-      )
+    refetchInterval: (query) => {
+      const sends = query.state.data ?? [];
+      if (sends.some((send) => send.running || send.status === 'sending')) return SENDS_REFRESH_MS;
+      return sends.some((send) => send.schedule === 'scheduled' || send.schedule === 'carryingOn')
         ? SCHEDULED_REFRESH_MS
-        : false,
+        : false;
+    },
   });
 }
 

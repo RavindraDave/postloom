@@ -16,7 +16,7 @@ describe('UpdateNotice', () => {
     renderWithProviders(<UpdateNotice />);
     expect(await screen.findByText('Postloom 0.2.0 is out')).toBeInTheDocument();
     await userEvent.click(
-      screen.getByRole('button', { name: 'Download Postloom 0.2.0 (opens your browser)' }),
+      screen.getByRole('button', { name: 'Get it: Postloom 0.2.0 (opens your browser)' }),
     );
     await waitFor(() => {
       expect(api.app.openDownloadPage).toHaveBeenCalled();
@@ -30,6 +30,6 @@ describe('UpdateNotice', () => {
       expect(api.app.updateStatus).toHaveBeenCalledWith({ check: false });
     });
     expect(screen.queryByText(/is out/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Download Postloom/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Get it: Postloom/ })).not.toBeInTheDocument();
   });
 });

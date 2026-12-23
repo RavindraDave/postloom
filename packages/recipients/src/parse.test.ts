@@ -26,6 +26,39 @@ describe('reading spreadsheets', () => {
     ]);
   });
 
+  it.each([
+    [0.25, 'h:mm', '06:00'],
+    [0.25, 'hhmm', '06:00'],
+    [0.25, 'h:mm AM/PM', '06:00'],
+    [0, 'h:mm', '00:00'],
+    [0.604166666666667, 'h:mm', '14:30'],
+    [0.333333, 'hh:mm:ss', '08:00'],
+    [0.520844907407407, 'hh:mm:ss', '12:30:01'],
+    [0.25, '[ssss]', '06:00'],
+    [0.25, 'h" h "mm', '06:00'],
+    [1.25, '[h]:mm', '30:00'],
+    [1.66666666666667, '[h]:mm', '40:00'],
+    [7.03125, '[h]:mm', '168:45'],
+    [46000, 'yyyy-mm-dd', '2025-12-09'],
+    [46000.25, 'd/m/yyyy h:mm', '2025-12-09'],
+    [1, 'd/m/yyyy', '1900-01-01'],
+    [61.5, 'd/m/yyyy h:mm', '1900-03-01'],
+  ])('reads the Excel value %s shown as %s as %s', async (value, format, text) => {
+    const [sheet] = await readSpreadsheet(
+      makeXlsx([
+        {
+          name: 'S',
+          rows: [
+            ['Email', 'When'],
+            ['a@example.com', { value, format }],
+          ],
+        },
+      ]),
+      'times.xlsx',
+    );
+    expect(sheet?.rows[1]).toEqual(['a@example.com', text]);
+  });
+
   it('reads CSV with commas, semicolons or tabs, and quoted cells', async () => {
     for (const separator of [',', ';', '\t']) {
       const sheets = await readSpreadsheet(

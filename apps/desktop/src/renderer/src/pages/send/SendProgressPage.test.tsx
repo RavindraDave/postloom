@@ -244,7 +244,7 @@ describe('SendProgressPage', () => {
     expect(within(rows[3]!).getAllByText(/Do not email/)).toHaveLength(1);
 
     await userEvent.click(
-      within(rows[1]!).getByRole('button', { name: "Don't email gone@nowhere.example again" }),
+      within(rows[1]!).getByRole('button', { name: "Don't email again: gone@nowhere.example" }),
     );
     const dialog = await screen.findByRole('dialog', { name: 'Stop emailing this person?' });
     await userEvent.click(within(dialog).getByRole('button', { name: "Don't email again" }));
@@ -299,7 +299,7 @@ describe('SendProgressPage', () => {
     expect(screen.getByText('1 person found.')).toBeInTheDocument();
 
     await userEvent.click(
-      within(table).getByRole('button', { name: "Don't email cara@example.com again" }),
+      within(table).getByRole('button', { name: "Don't email again: cara@example.com" }),
     );
     await userEvent.click(
       within(await screen.findByRole('dialog')).getByRole('button', { name: "Don't email again" }),
