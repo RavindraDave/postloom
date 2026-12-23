@@ -48,6 +48,8 @@ for (const scheme of ['light', 'dark'] as const) {
 }
 
 test('the keyboard can skip the sidebar, and each page is named', async ({ page }) => {
+  // Keys pressed before the page is drawn go nowhere.
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await page.keyboard.press('Tab');
   const skip = page.getByRole('link', { name: 'Skip to content' });
   await expect(skip).toBeFocused();

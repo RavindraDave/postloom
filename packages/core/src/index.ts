@@ -1,6 +1,7 @@
 export * from './domain/address-list';
 export * from './domain/attachments';
 export * from './domain/do-not-email';
+export * from './domain/domain-check';
 export * from './domain/email-address';
 export * from './domain/entities';
 export * from './domain/providers';

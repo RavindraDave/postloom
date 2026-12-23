@@ -38,6 +38,7 @@ import {
 } from '../api/queries';
 import { ConnectAccount } from '../components/ConnectAccount';
 import { BrandLookCard } from '../components/BrandLookCard';
+import { DomainCheckCard } from '../components/DomainCheckCard';
 import { EditAccountForm } from '../components/EditAccountForm';
 import { EmptyState } from '../components/EmptyState';
 import { FixPasswordForm } from '../components/FixPasswordForm';
@@ -367,6 +368,8 @@ function SenderDetails({ sender, accounts }: { sender: SenderInfo; accounts: Ema
       </Paper>
 
       <BrandLookCard key={JSON.stringify(sender.brand)} sender={sender} />
+
+      <DomainCheckCard key={`${sender.emailAccountId} ${sender.fromAddress}`} sender={sender} />
 
       <Group gap="sm">
         <Button

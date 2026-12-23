@@ -107,6 +107,45 @@
     "importedPicturesKept_other": "{{count}} pictures came along.",
     "importedDetails": "These became personal details: {{names}}."
   },
+  "domainCheck": {
+    "title": "Domain check",
+    "intro": "Other email systems look up {{domain}} to see if your emails really come from you. If it isn't set up for that, emails can land in spam or be refused.",
+    "check": "Check {{domain}}",
+    "again": "Check again",
+    "provider": "Nothing to set up. {{domain}} belongs to your email provider, which looks after this for you.",
+    "mismatch": "This sender's address is at {{domain}}, but the emails go out through a different email provider. They are likely to land in spam or be refused. Send from an address at your own domain, or connect the email account that {{domain}} belongs to.",
+    "noDomain": "{{domain}} doesn't seem to exist. Check the sender's address for typing mistakes.",
+    "whoCanFix": "These settings are kept where the domain was bought or is looked after. If that isn't you, send this to your IT team or the person who runs your website. Changes can take a day or so to show here.",
+    "status": {
+      "success": "Good",
+      "warning": "Needs a change",
+      "neutral": "Can't tell from here"
+    },
+    "spf": {
+      "name": "Who may send for you (SPF)",
+      "ok": "{{domain}} lists your email provider.",
+      "present": "{{domain}} has a list of who may send for it. Postloom can't tell whether your email provider is on it, so ask them.",
+      "missing": "{{domain}} doesn't say who may send for it. Add this text (TXT) record, with anything else that sends email for {{domain}}: v=spf1 include:{{include}} ~all",
+      "missingUnknown": "{{domain}} doesn't say who may send for it. Ask your email provider which SPF record to add.",
+      "notListed": "{{domain}} says who may send for it, but your email provider doesn't seem to be on the list. Add this to its existing SPF record: include:{{include}}",
+      "multiple": "{{domain}} has more than one SPF record, so other email systems ignore them all. Join them into one.",
+      "tooMany": "The SPF record for {{domain}} is too long: it needs more than the 10 lookups that are allowed, so other email systems give up on it. Take out services you no longer use.",
+      "broken": "The SPF record for {{domain}} points to another domain that has no usable record. Remove or correct that part.",
+      "service": "Your sending service looks after this. Check on its website that {{domain}} shows as confirmed."
+    },
+    "dkim": {
+      "name": "Signature on each email (DKIM)",
+      "ok": "{{domain}} has a signing key for your email provider.",
+      "missing": "No signing key for your email provider was found at {{domain}}. Switch on DKIM for {{domain}} in your email provider's settings, then add the records it gives you.",
+      "unsure": "Only your email provider can say. Check in its settings that DKIM is on for {{domain}}."
+    },
+    "dmarc": {
+      "name": "What to do with fakes (DMARC)",
+      "ok": "{{domain}} has this set up.",
+      "missing": "{{domain}} doesn't have this yet. Gmail asks for it from anyone sending 5,000 or more emails a day, and it helps smaller senders too. A safe start is a text (TXT) record named _dmarc.{{domain}} with: v=DMARC1; p=none",
+      "multiple": "{{domain}} has more than one DMARC record, so other email systems ignore them all. Keep one."
+    }
+  },
   "errors": {
     "unexpected": "Something went wrong. Please try again.",
     "forbidden": "This action isn't allowed.",
@@ -132,6 +171,7 @@
       "mailboxFull": "That person's mailbox is full, so the email was refused. Try again later, or reach them another way.",
       "noSuchPerson": "Your email provider says that address doesn't exist or can't receive email. Check it for typing mistakes."
     },
+    "domainLookupFailed": "Postloom couldn't look up this domain. Check your internet connection and try again. Some office networks block this kind of lookup.",
     "headerLineBreak": "A subject, name or email address contains a line break. Remove it and try again.",
     "imageTooBig": "That picture file is too big (over 20 MB). Choose a smaller one.",
     "imageType": "Postloom can use PNG and JPEG pictures. Choose a .png or .jpg file.",

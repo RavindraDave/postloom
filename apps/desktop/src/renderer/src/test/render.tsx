@@ -175,6 +175,7 @@ export function mockApi(overrides: DeepPartial<PostloomApi> = {}): PostloomApi {
       update: vi.fn(() => ok(sampleSender)),
       delete: vi.fn(() => ok({ ok: true as const })),
       setBrand: vi.fn(() => ok(sampleSender)),
+      checkDomain: vi.fn(() => ok({ kind: 'provider' as const, domain: 'gmail.com' })),
       ...overrides.senders,
     },
     assets: {

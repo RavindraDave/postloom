@@ -61,6 +61,10 @@ Postloom connects to the internet only:
   updates). This check sends no information about you or your data. You can turn
   it off in Settings → About.
 
+- **To your computer's own name lookup service (DNS), when you press Check
+  under "Domain check"**: it asks for the public email settings of that
+  sender's domain. Only domain names are asked for, never an email address.
+
 When you open a help link or a download page, it opens in your web browser.
 
 ## Diagnostics
