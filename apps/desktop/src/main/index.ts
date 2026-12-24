@@ -18,14 +18,14 @@ import {
 } from 'electron';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { readFile, realpath, stat, writeFile } from 'node:fs/promises';
-import { basename, dirname } from 'node:path';
+import { readFile, stat, writeFile } from 'node:fs/promises';
+import { basename } from 'node:path';
 import { join } from 'node:path';
 import { serveAppProtocol, registerAppScheme, type AssetReader } from './app-protocol';
 import type { PickedFile } from './assets';
 import { MAX_IMAGE_FILE_BYTES } from './images';
 import { preloadMjml } from '@postloom/email';
-import { MAX_SPREADSHEET_BYTES } from '@postloom/recipients';
+import { readSavedSpreadsheet, readSpreadsheet, type SpreadsheetFile } from './spreadsheet-file';
 import { databaseLocation, openAppDatabase, restorePendingBackup } from './database';
 import { applyHistoryRetention } from './data';
 import { createBackground, type Background, type TrayModel } from './background';
@@ -411,6 +411,7 @@ void app.whenReady().then(async () => {
     pickImageFile,
     pickDocumentPath,
     pickSpreadsheetFile,
+    readSpreadsheetFile: readSavedSpreadsheet,
     reader: createFileReader(
       () =>
         utilityProcess.fork(join(import.meta.dirname, 'reader.js'), [], {
@@ -636,7 +637,7 @@ async function pickDocumentPath(): Promise<string | null> {
 }
 
 /** The computer's own file picker, for a list of people (Excel or CSV). */
-async function pickSpreadsheetFile(): Promise<(PickedFile & { folder: string }) | null> {
+async function pickSpreadsheetFile(): Promise<SpreadsheetFile | null> {
   const testFile = app.isPackaged ? undefined : process.env['POSTLOOM_TEST_PICK_SPREADSHEET'];
   let path = testFile;
   if (!path) {
@@ -653,15 +654,7 @@ async function pickSpreadsheetFile(): Promise<(PickedFile & { folder: string }) 
     path = result.canceled ? undefined : result.filePaths[0];
   }
   if (!path) return null;
-  if ((await stat(path)).size > MAX_SPREADSHEET_BYTES) {
-    throw new AppError({ code: 'VALIDATION_FAILED', messageKey: 'errors.spreadsheetTooBig' });
-  }
-  return {
-    name: basename(path),
-    bytes: new Uint8Array(await readFile(path)),
-    // Relative attachment paths in the list start from its folder: its real one, as it is now.
-    folder: await realpath(dirname(path)),
-  };
+  return readSpreadsheet(path);
 }
 
 /** The computer's own "Save as" dialog (reports and diagnostics). */

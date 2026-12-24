@@ -275,6 +275,17 @@ Excel shows them.
   can choose to trust those folders. **Settings → Your data** lists the ones you
   trust, and lets you take that back.
 
+### Use the same list again
+
+Once you've chosen a file, choose **Save this list for next time** and give it
+a name. It then appears under **Saved lists** whenever you start a send.
+
+Postloom remembers where the file is, which sheet and which columns to use. It
+doesn't keep a copy of the people on it: the file is read again each time, so
+your changes are always picked up. If you move or rename the file, choose it
+again and save it under the same name. If its columns have changed, Postloom
+asks you to check them.
+
 ## 6. Send emails
 
 **Send emails** walks you through four steps. Nothing is sent until the last

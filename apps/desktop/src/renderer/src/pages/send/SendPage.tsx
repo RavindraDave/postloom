@@ -10,6 +10,7 @@ import { WizardSteps } from '../../components/WizardSteps';
 import { CheckStep } from './CheckStep';
 import { ConfirmStep } from './ConfirmStep';
 import { RecipientsStep, type PickedList } from './RecipientsStep';
+import type { OpenedList } from './SavedLists';
 import { TemplateStep } from './TemplateStep';
 
 const STEPS = ['recipients', 'template', 'check', 'send'] as const;
@@ -26,6 +27,7 @@ export function SendPage() {
   const [step, setStep] = useState<Step>('recipients');
   const [list, setList] = useState<PickedList | null>(null);
   const [sheet, setSheet] = useState('');
+  const [opened, setOpened] = useState<OpenedList | null>(null);
   // Null until the person changes something: until then the main process's guess is used.
   const [mapping, setMapping] = useState<ColumnMappingInfo | null>(null);
   const [fieldMap, setFieldMap] = useState<FieldMapInfo | null>(null);
@@ -68,10 +70,16 @@ export function SendPage() {
         ? Boolean(choices && senderId)
         : false;
 
-  const resetList = (next: PickedList | null, nextSheet: string) => {
+  const resetList = (
+    next: PickedList | null,
+    nextSheet: string,
+    from: OpenedList | null = null,
+  ) => {
     setList(next);
     setSheet(nextSheet);
-    setMapping(null);
+    setOpened(from);
+    // A saved list's columns are for its own sheet only.
+    setMapping(from?.sheet === nextSheet ? from.mapping : null);
     setFieldMap(null);
     setSkipRows([]);
     setTested(false);
@@ -95,11 +103,15 @@ export function SendPage() {
           sheet={sheet}
           inspected={addresses}
           mapping={effectiveMapping}
+          opened={opened?.sheet === sheet ? opened : null}
+          onOpened={(next) => {
+            resetList(next.list, next.sheet, next);
+          }}
           onPicked={(picked) => {
             resetList(picked, picked.sheets[0]?.name ?? '');
           }}
           onSheet={(name) => {
-            if (list) resetList(list, name);
+            if (list) resetList(list, name, opened);
           }}
           onMapping={(next) => {
             setMapping(next);

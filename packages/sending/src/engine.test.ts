@@ -266,6 +266,24 @@ describe('sending engine', () => {
     ]);
   });
 
+  it('remembers which of a row’s addresses were left off as "Do not email"', async () => {
+    const send = await makeSend(1);
+    await opened.db
+      .updateTable('send_recipients')
+      .set({ cc: 'dee@example.com, carl@example.com', bcc: 'eve@example.com' })
+      .execute();
+    await repos.suppression.add('Dee@example.com', '');
+    const { run } = harness(send.id, () => ({
+      messageId: '',
+      accepted: [],
+      rejected: ['carl@example.com'],
+    }));
+    expect(await run()).toMatchObject({ status: 'finished' });
+    expect(await repos.sends.recipients(send.id)).toMatchObject([
+      { status: 'sent', errorCode: 'partly:3;left:2' },
+    ]);
+  });
+
   it('pauses when the password stops working, keeping the person in the queue', async () => {
     const send = await makeSend(2);
     const h = harness(send.id, () => smtpError({ code: 'EAUTH', responseCode: 535 }));

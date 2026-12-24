@@ -92,9 +92,13 @@ test('the preload exposes only the typed Postloom API', async ({ page }) => {
       'approveFolders',
       'check',
       'forgetFolder',
+      'forgetSaved',
       'inspect',
+      'openSaved',
       'pick',
       'row',
+      'save',
+      'saved',
       'trustedFolders',
     ],
     // Backups are named from the list; the screen never passes a path.

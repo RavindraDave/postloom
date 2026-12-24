@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { applyDoNotEmail, AppError, MAX_ATTACHMENT_BYTES } from '@postloom/core';
+import { MAX_SAVED_LISTS } from '@postloom/contracts';
 import type { Repositories } from '@postloom/db';
 import { templateFields } from '@postloom/editor';
 import {
@@ -8,6 +9,7 @@ import {
   guessMapping,
   matchFields,
   reconcileMapping,
+  reopenMapping,
   toRecipientTable,
   withCopies,
   type ColumnMapping,
@@ -15,7 +17,6 @@ import {
   type RecipientTable,
 } from '@postloom/recipients';
 import { senderCopies } from './accounts';
-import type { PickedFile } from './assets';
 import {
   createAttachmentResolver,
   nodeFileSystem,
@@ -26,11 +27,14 @@ import { readDocument } from './documents';
 import { inProcessReader, type FileReader } from './file-reader';
 import { accountDailyLimit } from './limits';
 import type { IpcHandlers } from './ipc-router';
+import { readSavedSpreadsheet, type SpreadsheetFile } from './spreadsheet-file';
 
 export interface RecipientDeps {
   repos: Repositories;
   /** Shows the computer's file picker (spreadsheets only); null if cancelled. */
-  pickSpreadsheetFile: () => Promise<(PickedFile & { folder?: string }) | null>;
+  pickSpreadsheetFile: () => Promise<SpreadsheetFile | null>;
+  /** Reads a saved list's spreadsheet again (tests fake it). */
+  readSpreadsheetFile?: (path: string) => Promise<SpreadsheetFile>;
   /** Reads the spreadsheet; the app does it in a process of its own. */
   reader?: FileReader;
   /** File access for attachments (tests fake it). */
@@ -46,11 +50,27 @@ const KEPT_LISTS = 3;
 
 interface PickedList {
   fileName: string;
+  /** Where the file is, to save the list; the screen never gets it. */
+  path: string | null;
   /** A fingerprint of the file, kept with each send (never the file or its path). */
   sha256: string;
   /** The spreadsheet's folder: relative attachment paths start here. */
   folder: string | null;
   sheets: Map<string, RecipientTable>;
+}
+
+/**
+ * A saved list: where the spreadsheet is and how it was read, never the
+ * people in it. The file is read afresh each time the list is used.
+ */
+interface SavedList {
+  id: string;
+  name: string;
+  path: string;
+  sheet: string;
+  mapping: ColumnMapping;
+  /** All the column names, to notice when they change. */
+  columns: string[];
 }
 
 /** The choices made in the send wizard, as checked before sending. */
@@ -65,6 +85,8 @@ export interface ListChoices {
   sendDuplicatesOnce: boolean;
 }
 
+/** Saved lists, by name. */
+const SAVED_LISTS_KEY = 'send:savedLists';
 /** The address columns chosen last time (lists usually look the same). */
 const MAPPING_KEY = 'send:mapping';
 /** Folders the person has approved for attachments (besides the list's own). */
@@ -75,6 +97,10 @@ const fieldMapKey = (templateId: string) => `send:fields:${templateId}`;
 type RecipientHandlers = Pick<
   IpcHandlers,
   | 'recipients:pick'
+  | 'recipients:saved'
+  | 'recipients:save'
+  | 'recipients:openSaved'
+  | 'recipients:forgetSaved'
   | 'recipients:inspect'
   | 'recipients:check'
   | 'recipients:row'
@@ -94,6 +120,7 @@ export function createListService({
   todayUtc = () => new Date().toISOString().slice(0, 10),
   fs = nodeFileSystem,
   reader = inProcessReader,
+  readSpreadsheetFile = readSavedSpreadsheet,
 }: RecipientDeps) {
   const lists = new Map<string, PickedList>();
   /**
@@ -231,33 +258,94 @@ export function createListService({
     return { fileName: list.fileName, sha256: list.sha256 };
   };
 
+  /** Reads a spreadsheet and keeps it, handing back only what the screen needs. */
+  const keep = async (picked: SpreadsheetFile) => {
+    const sheets = (await reader.sheets(picked.bytes, picked.name))
+      .map((sheet) => ({ name: sheet.name, table: toRecipientTable(sheet.rows) }))
+      .filter((sheet) => sheet.table.headers.length > 0);
+    if (sheets.length === 0) {
+      throw new AppError({ code: 'VALIDATION_FAILED', messageKey: 'errors.spreadsheetEmpty' });
+    }
+    const token = randomUUID();
+    lists.set(token, {
+      fileName: picked.name,
+      path: picked.path ?? null,
+      sha256: createHash('sha256').update(picked.bytes).digest('hex'),
+      folder: picked.folder ?? null,
+      sheets: new Map(sheets.map((sheet) => [sheet.name, sheet.table])),
+    });
+    // Keep only the last few lists: a big spreadsheet takes real memory.
+    for (const old of [...lists.keys()].slice(0, -KEPT_LISTS)) {
+      lists.delete(old);
+      shown.delete(old);
+    }
+    return {
+      token,
+      fileName: picked.name.slice(0, 200),
+      sheets: sheets.map((sheet) => ({ name: sheet.name, rowCount: sheet.table.rows.length })),
+    };
+  };
+
+  const savedLists = () => repos.settings.get<SavedList[]>(SAVED_LISTS_KEY, []);
+
   const handlers: RecipientHandlers = {
     'recipients:pick': async () => {
       const picked = await pickSpreadsheetFile();
-      if (!picked) return null;
-      const sheets = (await reader.sheets(picked.bytes, picked.name))
-        .map((sheet) => ({ name: sheet.name, table: toRecipientTable(sheet.rows) }))
-        .filter((sheet) => sheet.table.headers.length > 0);
-      if (sheets.length === 0) {
-        throw new AppError({ code: 'VALIDATION_FAILED', messageKey: 'errors.spreadsheetEmpty' });
+      return picked && keep(picked);
+    },
+
+    'recipients:saved': async () =>
+      (await savedLists()).map(({ id, name, path, sheet }) => ({
+        id,
+        name,
+        // Either kind of slash: a backup may come from another kind of computer.
+        fileName: (path.split(/[\\/]/).pop() ?? '').slice(0, 200),
+        sheet,
+      })),
+
+    'recipients:save': async ({ token, sheet, name, mapping }) => {
+      const columns = sheetFor(token, sheet).headers;
+      const path = lists.get(token)?.path;
+      if (!path) throw new AppError({ code: 'NOT_FOUND', messageKey: 'errors.listGone' });
+      const all = await savedLists();
+      // Saving again, under the same name or the same sheet, replaces what was there.
+      const others = all.filter(
+        (list) =>
+          list.name.toLowerCase() !== name.toLowerCase() &&
+          !(list.path === path && list.sheet === sheet),
+      );
+      if (others.length >= MAX_SAVED_LISTS) {
+        throw new AppError({ code: 'VALIDATION_FAILED', messageKey: 'errors.savedListsFull' });
       }
-      const token = randomUUID();
-      lists.set(token, {
-        fileName: picked.name,
-        sha256: createHash('sha256').update(picked.bytes).digest('hex'),
-        folder: picked.folder ?? null,
-        sheets: new Map(sheets.map((sheet) => [sheet.name, sheet.table])),
-      });
-      // Keep only the last few lists: a big spreadsheet takes real memory.
-      for (const old of [...lists.keys()].slice(0, -KEPT_LISTS)) {
-        lists.delete(old);
-        shown.delete(old);
+      const saved = { id: randomUUID(), name, path, sheet, mapping, columns };
+      await repos.settings.set(
+        SAVED_LISTS_KEY,
+        [...others, saved].sort((a, b) => a.name.localeCompare(b.name)),
+      );
+      return { ok: true as const };
+    },
+
+    'recipients:openSaved': async ({ id }) => {
+      const saved = (await savedLists()).find((list) => list.id === id);
+      if (!saved) throw new AppError({ code: 'NOT_FOUND', messageKey: 'errors.listGone' });
+      const list = await keep(await readSpreadsheetFile(saved.path));
+      const table = lists.get(list.token)?.sheets.get(saved.sheet);
+      // Never another sheet in its place: it may hold other people.
+      if (!table) {
+        lists.delete(list.token);
+        throw new AppError({ code: 'NOT_FOUND', messageKey: 'errors.savedListSheet' });
       }
-      return {
-        token,
-        fileName: picked.name.slice(0, 200),
-        sheets: sheets.map((sheet) => ({ name: sheet.name, rowCount: sheet.table.rows.length })),
-      };
+      const { mapping, changed } = reopenMapping(saved.mapping, saved.columns, table.headers);
+      return { list, name: saved.name, sheet: saved.sheet, mapping, columnsChanged: changed };
+    },
+
+    'recipients:forgetSaved': async ({ id }) => {
+      const all = await savedLists();
+      await repos.settings.set(
+        SAVED_LISTS_KEY,
+        all.filter((list) => list.id !== id),
+      );
+      return { ok: true as const };
     },
 
     'recipients:inspect': async ({ token, sheet, templateId }) => {

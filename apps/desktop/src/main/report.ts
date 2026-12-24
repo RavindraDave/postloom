@@ -56,18 +56,28 @@ export function reasonWords(errorCode: string | null): string {
   return detail ? `${words} (${detail})` : words;
 }
 
-/** The addresses the server refused when it took the email for others in the same row. */
-export function refusedAddresses(person: SendRecipient): string[] {
-  const [code, places = ''] = (person.errorCode ?? '').split(':');
-  if (person.status !== 'sent' || code !== 'partly') return [];
+/** The addresses in a sent row that one part of its code is about, e.g. `partly:3;left:4`. */
+function addressesFor(person: SendRecipient, part: 'partly' | 'left'): string[] {
+  if (person.status !== 'sent') return [];
   const all = [...person.to, ...person.cc, ...person.bcc];
-  return places.split(',').flatMap((place) => all[Number(place) - 1] ?? []);
+  const places = (person.errorCode ?? '')
+    .split(';')
+    .find((note) => note.startsWith(`${part}:`))
+    ?.slice(part.length + 1);
+  return (places ?? '').split(',').flatMap((place) => all[Number(place) - 1] ?? []);
 }
+
+/** The addresses the server refused when it took the email for others in the same row. */
+export const refusedAddresses = (person: SendRecipient) => addressesFor(person, 'partly');
 
 function whyFor(person: SendRecipient): string {
   if (person.status !== 'sent') return reasonWords(person.errorCode);
   const refused = refusedAddresses(person);
-  return refused.length > 0 ? `Refused for ${refused.join('; ')}` : '';
+  const left = addressesFor(person, 'left');
+  return [
+    ...(refused.length > 0 ? [`Refused for ${refused.join('; ')}`] : []),
+    ...(left.length > 0 ? [`Not sent to ${left.join('; ')}: on the "Do not email" list`] : []),
+  ].join('. ');
 }
 
 /** Everyone in a send, one row each: what happened and why. */

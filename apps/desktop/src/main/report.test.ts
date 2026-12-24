@@ -1,6 +1,6 @@
 import type { SendRecipient } from '@postloom/db';
 import { describe, expect, it } from 'vitest';
-import { buildReport, csvCell, reasonWords } from './report';
+import { buildReport, csvCell, reasonWords, refusedAddresses } from './report';
 
 const person = (overrides: Partial<SendRecipient>): SendRecipient => ({
   id: 'r',
@@ -63,6 +63,19 @@ describe('reports', () => {
       person({ cc: ['ben@example.com', 'gone@example.com'], errorCode: 'partly:3' }),
     ]);
     expect(csv).toContain('Sent,Refused for gone@example.com,');
+  });
+
+  it('says who was left off because of the "Do not email" list', () => {
+    const row = { cc: ['ben@example.com', 'gone@example.com'] };
+    expect(buildReport([person({ ...row, errorCode: 'left:3' })])).toContain(
+      'Sent,"Not sent to gone@example.com: on the ""Do not email"" list",',
+    );
+    const both = person({ ...row, errorCode: 'partly:2;left:3' });
+    expect(buildReport([both])).toContain(
+      '"Refused for ben@example.com. Not sent to gone@example.com: on',
+    );
+    // Only a refusal can be tried again.
+    expect(refusedAddresses(both)).toEqual(['ben@example.com']);
   });
 
   it('explains refusals Postloom recognises', () => {

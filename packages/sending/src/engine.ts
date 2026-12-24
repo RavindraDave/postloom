@@ -12,7 +12,7 @@ import {
 export interface EngineStore {
   nextPending(): Promise<SendRecipient | null>;
   claim(recipientId: string): Promise<boolean>;
-  /** `note`: a short code when it didn't reach every address (see `partlyRefused`). */
+  /** `note`: a short code when it didn't reach every address (see `notReached`). */
   markSent(recipientId: string, messageId: string, note?: string): Promise<unknown>;
   markFailed(recipientId: string, errorCode: string): Promise<unknown>;
   markUncertain(recipientId: string, errorCode: string): Promise<unknown>;
@@ -107,21 +107,34 @@ const PAUSE_FOR: Partial<Record<EmailRefusal, PauseReason>> = {
  */
 const ABOUT_THE_PERSON_TOO = new Set<EmailRefusal>(['sandbox']);
 
+interface Addressed {
+  to: string[];
+  cc?: string[] | undefined;
+  bcc?: string[] | undefined;
+}
+
+const everyone = ({ to, cc = [], bcc = [] }: Addressed) =>
+  [...to, ...cc, ...bcc].map((address) => address.trim().toLowerCase());
+
 /**
  * One email can go to several addresses, and a server may take it for some and
- * refuse others. Which ones, as their places among To, Cc and Bcc (from 1),
- * so the code itself never holds an address: `partly:2,3`.
+ * refuse others; and anyone on the "Do not email" list was left off it. Which
+ * ones, as their places among the row's To, Cc and Bcc (from 1), so the code
+ * itself never holds an address: `partly:2,3`, `left:4` or `partly:2;left:4`.
  */
-function partlyRefused(
-  person: { to: string[]; cc: string[]; bcc: string[] },
-  rejected: string[],
-): string | undefined {
-  if (rejected.length === 0) return undefined;
-  const refused = new Set(rejected.map((address) => address.toLowerCase()));
-  const places = [...person.to, ...person.cc, ...person.bcc].flatMap((address, index) =>
-    refused.has(address.toLowerCase()) ? [String(index + 1)] : [],
-  );
-  return `partly:${places.join(',')}`;
+function notReached(person: Addressed, emailed: Addressed, rejected: string[]): string | undefined {
+  const refused = new Set(rejected.map((address) => address.trim().toLowerCase()));
+  const sentTo = new Set(everyone(emailed));
+  const places = (among: (address: string) => boolean) =>
+    everyone(person)
+      .flatMap((address, index) => (among(address) ? [String(index + 1)] : []))
+      .join(',');
+  const left = places((address) => !sentTo.has(address));
+  const notes = [
+    ...(rejected.length > 0 ? [`partly:${places((address) => refused.has(address))}`] : []),
+    ...(left ? [`left:${left}`] : []),
+  ];
+  return notes.join(';') || undefined;
 }
 
 /**
@@ -259,7 +272,11 @@ export async function runSend(options: EngineOptions): Promise<Outcome> {
       // Saving the outcome is outside the try: if the database can't record a
       // sent email, the engine stops, and on restart that person is `uncertain`.
       if (result) {
-        await store.markSent(person.id, result.messageId, partlyRefused(person, result.rejected));
+        await store.markSent(
+          person.id,
+          result.messageId,
+          notReached(person, email, result.rejected),
+        );
         await store.recordSent();
         sendTimeMs = Math.max(1, now() - started);
         doubtfulInARow = 0;
