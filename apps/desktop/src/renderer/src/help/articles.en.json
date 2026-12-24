@@ -62,20 +62,20 @@
   },
   "connect-outlook": {
     "title": "Connecting Outlook, Hotmail or Microsoft 365",
-    "summary": "Personal Outlook accounts need an app password; work accounts may need your IT team.",
+    "summary": "Sign in with Microsoft, in your own web browser.",
     "sections": [
       {
         "heading": "Personal accounts (outlook.com, hotmail.com)",
         "body": [
-          "1. Sign in to your Microsoft account and open Security.",
-          "2. Open Advanced security options and turn on two-step verification.",
-          "3. Under App passwords, create a new one and paste it into Postloom."
+          "Choose Sign in with Microsoft. Microsoft's own page opens in your browser: sign in there and allow Postloom to send email for you. Postloom can't read your mailbox, and never sees your password.",
+          "Microsoft no longer lets these accounts send with a password or an app password."
         ]
       },
       {
         "heading": "Work or school accounts (Microsoft 365)",
         "body": [
-          "Many organisations switch off sending from apps (SMTP). If Postloom says it couldn't sign in with the right password, ask your IT team to turn on “Authenticated SMTP” for your mailbox."
+          "Sign in with Microsoft works here too, even if your organisation has switched off sending from apps (SMTP). Some organisations only allow apps their IT team has approved: if Microsoft's page says so, ask them to approve Postloom.",
+          "Emails with files over about 2 MB still go the older way, over SMTP. If those are refused, attach smaller files or ask your IT team to turn on “Authenticated SMTP” for your mailbox."
         ]
       }
     ]
@@ -359,7 +359,8 @@
         "heading": "Sending from apps is switched off",
         "body": [
           "Microsoft switches this off for many work and school mailboxes, and for some new Outlook.com accounts. Your password isn't the problem.",
-          "For a work or school account, ask your IT team to turn on “Authenticated SMTP” for your mailbox. For a personal account that can't be changed, connect a different email account."
+          "If you connected the account with a password, sign in with Microsoft instead: that works without it.",
+          "If you did sign in with Microsoft, this only affects emails with files over about 2 MB. Attach smaller files, or ask your IT team to turn on “Authenticated SMTP” for your mailbox."
         ]
       },
       {

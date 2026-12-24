@@ -6,7 +6,7 @@ import {
   writeDocumentToMjml,
 } from '@postloom/editor';
 import { compileMjml } from '@postloom/email';
-import { loadSmtpConfig, type AccountDeps } from './accounts';
+import { loadSmtpConfig, renewFor, type AccountDeps } from './accounts';
 import { inlineImagesFor, senderBrand } from './brand';
 import { assertNotOnDoNotEmailList } from './do-not-email';
 import { readDocument, unsubscribeAddress } from './documents';
@@ -48,17 +48,21 @@ export function createTemplateTestHandler({
       );
       const assetIds = emailAssetIds(document, look);
       await sendTest(repos, account, async () =>
-        send(await loadSmtpConfig(account, { repos, vault, extraCa, tokens, oauth }), {
-          from: { name: sender.fromName, address: sender.fromAddress },
-          replyTo: sender.replyTo ?? undefined,
-          // The same header a real send carries, so the test shows what people get.
-          unsubscribeTo: unsubscribeAddress(document, sender),
-          to: [recipient],
-          subject: `${TEST_SUBJECT_PREFIX}${renderSubject(template.subject, values, document.attrs?.detailFormats) || template.name}`,
-          html,
-          text,
-          inlineImages: await inlineImagesFor(repos, assetIds),
-        }),
+        send(
+          await loadSmtpConfig(account, { repos, vault, extraCa, tokens, oauth }),
+          {
+            from: { name: sender.fromName, address: sender.fromAddress },
+            replyTo: sender.replyTo ?? undefined,
+            // The same header a real send carries, so the test shows what people get.
+            unsubscribeTo: unsubscribeAddress(document, sender),
+            to: [recipient],
+            subject: `${TEST_SUBJECT_PREFIX}${renderSubject(template.subject, values, document.attrs?.detailFormats) || template.name}`,
+            html,
+            text,
+            inlineImages: await inlineImagesFor(repos, assetIds),
+          },
+          renewFor(account, tokens),
+        ),
       );
       return { sentTo: recipient };
     },

@@ -14,7 +14,7 @@ only the refresh token, encrypted with the operating system's key.
 | Provider  | Permission                                   | How email is sent                        |
 | --------- | -------------------------------------------- | ---------------------------------------- |
 | Google    | `openid email https://www.googleapis.com/auth/gmail.send` | Gmail API (`messages.send`)  |
-| Microsoft | `openid email offline_access https://outlook.office.com/SMTP.Send` | SMTP with XOAUTH2 (`smtp-mail.outlook.com:587`) |
+| Microsoft | `openid email offline_access https://graph.microsoft.com/Mail.Send https://outlook.office.com/SMTP.Send` | Microsoft Graph (`sendMail`); over about 3 MB, SMTP with XOAUTH2 (`smtp-mail.outlook.com:587`) |
 
 ## 1. Google Cloud
 
@@ -49,15 +49,15 @@ only the refresh token, encrypted with the operating system's key.
 2. **Authentication**: under Advanced settings, **Allow public client flows:
    Yes**. No client secret is needed; don't create one.
 3. **API permissions → Add a permission → Microsoft Graph → Delegated**:
-   `openid`, `email`, `offline_access`, and `SMTP.Send`.
+   `openid`, `email`, `offline_access`, `Mail.Send` and `SMTP.Send`.
 4. **Branding & properties**: logo, home page, privacy link, and a verified
    publisher domain if you can (it removes the "unverified" label on the
    consent screen).
 5. Copy the **Application (client) ID** from Overview.
 
-Work accounts: some organisations only allow apps an admin has approved, and
-some turn SMTP sending off per mailbox. Postloom says so when that happens; the
-person's IT team can approve Postloom or turn on "Authenticated SMTP".
+Work accounts: some organisations only allow apps an admin has approved; the
+person's IT team can approve Postloom. Many turn SMTP sending off, which only
+affects large emails ([ADR 0012](adr/0012-microsoft-graph.md)).
 
 ## 3. The release build
 
@@ -75,7 +75,7 @@ app. To try sign-in locally, set the same three environment variables before
 
 ## Testing without the real services
 
-The end-to-end tests use a fake sign-in service and Gmail API
+The end-to-end tests use a fake sign-in service, Gmail API and Microsoft Graph
 (`apps/desktop/e2e/oauth-server.ts`). Unpackaged builds read
-`POSTLOOM_TEST_OAUTH_BASE`, `POSTLOOM_TEST_GMAIL_API` and
-`POSTLOOM_TEST_MICROSOFT_SMTP` to point at it; packaged builds ignore them.
+`POSTLOOM_TEST_OAUTH_BASE`, `POSTLOOM_TEST_GMAIL_API`,
+`POSTLOOM_TEST_GRAPH_API` and `POSTLOOM_TEST_MICROSOFT_SMTP` to point at it; packaged builds ignore them.

@@ -441,6 +441,7 @@ void app.whenReady().then(async () => {
             if (url.startsWith('https://')) await shell.openExternal(url);
           },
       gmailApiBase: testOAuth()?.gmailApi,
+      graphApiBase: testOAuth()?.graphApi,
       microsoftSmtp: testOAuth()?.microsoftSmtp,
     },
     saveFile,
@@ -706,7 +707,7 @@ function oauthSettings(): OAuthSettings {
 
 /**
  * Tests only (ignored in installed builds): a fake Google/Microsoft sign-in
- * service, fake Gmail API and a local SMTP server standing in for Microsoft's.
+ * service, fake Gmail API and Graph, and a local SMTP server standing in for Microsoft's.
  */
 function testOAuth() {
   const base = process.env['POSTLOOM_TEST_OAUTH_BASE'];
@@ -721,6 +722,7 @@ function testOAuth() {
       microsoftClientId: 'test-microsoft-client',
     } satisfies OAuthSettings,
     gmailApi: process.env['POSTLOOM_TEST_GMAIL_API'],
+    graphApi: process.env['POSTLOOM_TEST_GRAPH_API'],
     microsoftSmtp: host && port ? { host, port: Number(port) } : undefined,
   };
 }

@@ -822,9 +822,10 @@ describe('the sending process runner', () => {
     );
     runner.start({ ...job, accountId: 'a1' });
     fake.emit({ type: 'token-request', requestId: 7, renew: true });
-    fake.emit({ type: 'token-request', requestId: 8, renew: false });
+    fake.emit({ type: 'token-request', requestId: 8, renew: false, service: 'smtp' });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(renew).toHaveBeenCalledWith('a1', true);
+    expect(renew).toHaveBeenCalledWith('a1', true, undefined);
+    expect(renew).toHaveBeenCalledWith('a1', false, 'smtp');
     expect(fake.posted).toContainEqual({
       type: 'token',
       requestId: 7,

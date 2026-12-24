@@ -123,8 +123,8 @@ export function createMainServices({
 }: HandlerDeps): { handlers: IpcHandlers; sends: SendService } {
   const tokens = createAccountTokens({ repos, vault: rest.vault, clients: oauthClients });
   const accountDeps = { ...rest, tokens };
-  const renewAccessToken: RenewForAccount = async (accountId, renew) =>
-    tokens.accessToken(await repos.accounts.get(accountId), renew);
+  const renewAccessToken: RenewForAccount = async (accountId, renew, service) =>
+    tokens.accessToken(await repos.accounts.get(accountId), renew, service);
   const clockNow = clock?.now;
   const lists = createListService({
     repos,

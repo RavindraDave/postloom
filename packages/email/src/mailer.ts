@@ -10,6 +10,7 @@ import {
   type SmtpAccountConfig,
 } from './smtp';
 import { sendWithGmailApi } from './gmail-api';
+import { sendWithGraph, tooBigForGraph } from './microsoft-graph';
 import { recogniseRefusal } from './refusals';
 
 /**
@@ -135,7 +136,10 @@ export interface Mailer {
  * fresh token when the current one runs out part-way through a long send.
  */
 export function openMailer(config: SmtpAccountConfig, renewAccessToken?: RenewAccessToken): Mailer {
-  if (config.via === 'gmail-api') return openGmailApiMailer({ ...config }, renewAccessToken);
+  if (config.via === 'gmail-api') {
+    return openApiMailer({ ...config }, sendWithGmailApi, renewAccessToken);
+  }
+  if (config.via === 'graph') return openGraphMailer({ ...config }, renewAccessToken);
   const transport = createSmtpTransport(config, {
     pool: true,
     ...(renewAccessToken ? { renewAccessToken } : {}),
@@ -178,8 +182,12 @@ export function openMailer(config: SmtpAccountConfig, renewAccessToken?: RenewAc
   };
 }
 
-/** The Gmail API has no connection to keep open; each email is one request. */
-function openGmailApiMailer(config: SmtpAccountConfig, renew?: RenewAccessToken): Mailer {
+/** A provider's web service has no connection to keep open; each email is one request. */
+function openApiMailer(
+  config: SmtpAccountConfig,
+  sendOne: typeof sendWithGmailApi,
+  renew?: RenewAccessToken,
+): Mailer {
   return {
     async send(email) {
       try {
@@ -188,11 +196,39 @@ function openGmailApiMailer(config: SmtpAccountConfig, renew?: RenewAccessToken)
         if (renew && config.oauth && config.oauth.expiresAt - 60_000 < Date.now()) {
           config.oauth = await renew(false);
         }
-        return await sendWithGmailApi(config, email, renew);
+        return await sendOne(config, email, renew);
       } catch (error) {
         throw classifyFailure(error);
       }
     },
     close: () => undefined,
+  };
+}
+
+/** Microsoft Graph, with an SMTP connection opened for the first email that's too big for it. */
+function openGraphMailer(config: SmtpAccountConfig, renew?: RenewAccessToken): Mailer {
+  const graph = openApiMailer(config, sendWithGraph, renew);
+  let smtp: Mailer | undefined;
+  return {
+    async send(email) {
+      try {
+        return await graph.send(email);
+      } catch (error) {
+        if (!renew || !(error instanceof SendFailure) || !tooBigForGraph(error.cause)) throw error;
+      }
+      if (!smtp) {
+        let oauth: SmtpAccountConfig['oauth'];
+        try {
+          oauth = await renew(false, 'smtp');
+        } catch (error) {
+          throw classifyFailure(error);
+        }
+        smtp = openMailer({ ...config, via: 'smtp', oauth }, (again) => renew(again, 'smtp'));
+      }
+      return smtp.send(email);
+    },
+    close: () => {
+      smtp?.close();
+    },
   };
 }

@@ -132,7 +132,7 @@ describe('accounts that sign in with Google or Microsoft', () => {
     const clients = clientsFor(fake.base);
     const tokens = createAccountTokens({ repos, vault, clients });
     const verify = vi.fn<(config: SmtpAccountConfig) => Promise<void>>(() => Promise.resolve());
-    const oauth = { openBrowser: browser, gmailApiBase: fake.base };
+    const oauth = { openBrowser: browser, gmailApiBase: fake.base, graphApiBase: fake.base };
     const handlers = createAccountHandlers({
       repos,
       vault,
@@ -172,7 +172,8 @@ describe('accounts that sign in with Google or Microsoft', () => {
     expect(config).toMatchObject({
       host: 'smtp-mail.outlook.com',
       username: 'asha@outlook.example',
-      via: 'smtp',
+      via: 'graph',
+      graphApiBase: fake.base,
     });
     expect(config?.oauth?.accessToken).toMatch(/microsoft-access/);
   });
@@ -275,6 +276,21 @@ describe('accounts that sign in with Google or Microsoft', () => {
     await expect(tokens.accessToken(account, true)).rejects.toMatchObject({
       messageKey: 'errors.signInExpired',
     });
+  });
+
+  it('gets a separate Microsoft token for SMTP, one renewal after the other', async () => {
+    const { handlers, tokens } = setUp();
+    const saved = await handlers['accounts:signIn']({ provider: 'microsoft' });
+    const account = await repos.accounts.get(saved.id);
+    // Each renewal uses up the refresh token, so two at once would sign the account out.
+    const [api, smtp] = await Promise.all([
+      tokens.accessToken(account, true),
+      tokens.accessToken(account, false, 'smtp'),
+    ]);
+    expect(fake.graphTokens.has(api.accessToken)).toBe(true);
+    expect(fake.validAccessTokens.has(smtp.accessToken)).toBe(true);
+    expect(await tokens.accessToken(account, false, 'smtp')).toBe(smtp);
+    expect(await tokens.accessToken(account)).toBe(api);
   });
 
   it('renews once for many callers at the same moment', async () => {

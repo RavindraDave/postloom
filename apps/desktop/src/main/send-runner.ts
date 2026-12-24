@@ -1,5 +1,5 @@
 import type { PauseReason, Repositories } from '@postloom/db';
-import type { Mailer, RenewAccessToken, SmtpAccountConfig } from '@postloom/email';
+import type { Mailer, RenewAccessToken, SmtpAccountConfig, TokenService } from '@postloom/email';
 import {
   createControl,
   runJob,
@@ -45,10 +45,14 @@ export type FromSender =
   | { type: 'progress'; progress: Progress }
   | { type: 'done'; outcome: Outcome }
   /** A Google or Microsoft token ran out part-way through a long send. */
-  | { type: 'token-request'; requestId: number; renew: boolean };
+  | { type: 'token-request'; requestId: number; renew: boolean; service?: TokenService };
 
 /** Fresh sign-in tokens for an account (kept in the main process, where the refresh token is). */
-export type RenewForAccount = (accountId: string, renew: boolean) => ReturnType<RenewAccessToken>;
+export type RenewForAccount = (
+  accountId: string,
+  renew: boolean,
+  service?: TokenService,
+) => ReturnType<RenewAccessToken>;
 
 /** Runs sends inside this process. Used by tests (and as a fallback). */
 export function createInProcessRunner(
@@ -72,7 +76,7 @@ export function createInProcessRunner(
         repos: deps.repos,
         openMailer: deps.openMailer,
         ...(renewFor && {
-          renewAccessToken: (renew: boolean) => renewFor(job.accountId, renew),
+          renewAccessToken: (renew, service) => renewFor(job.accountId, renew, service),
         }),
         control,
         onProgress: (progress) => {
@@ -135,7 +139,7 @@ export function createProcessRunner(
             child.postMessage({ type: 'token', requestId, error: 'errors.signInUnavailable' });
             return;
           }
-          renew(job.accountId, message.renew).then(
+          renew(job.accountId, message.renew, message.service).then(
             (token) => {
               child.postMessage({ type: 'token', requestId, token });
             },
