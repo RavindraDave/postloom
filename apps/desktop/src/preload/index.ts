@@ -43,6 +43,11 @@ const api: PostloomApi = {
   },
   recipients: {
     pick: () => invoke('recipients:pick'),
+    saved: () => invoke('recipients:saved'),
+    save: (input) => invoke('recipients:save', input),
+    openSaved: (input) => invoke('recipients:openSaved', input),
+    openFollowUp: (input) => invoke('recipients:openFollowUp', input),
+    forgetSaved: (input) => invoke('recipients:forgetSaved', input),
     inspect: (input) => invoke('recipients:inspect', input),
     check: (input) => invoke('recipients:check', input),
     row: (input) => invoke('recipients:row', input),

@@ -276,6 +276,17 @@ Excel shows them.
   can choose to trust those folders. **Settings → Your data** lists the ones you
   trust, and lets you take that back.
 
+### Use the same list again
+
+Once you've chosen a file, choose **Save this list for next time** and give it
+a name. It then appears under **Saved lists** whenever you start a send.
+
+Postloom remembers where the file is, which sheet and which columns to use. It
+doesn't keep a copy of the people on it: the file is read again each time, so
+your changes are always picked up. If you move or rename the file, choose it
+again and save it under the same name. If its columns have changed, Postloom
+asks you to check them.
+
 ## 6. Send emails
 
 **Send emails** walks you through four steps. Nothing is sent until the last
@@ -489,6 +500,22 @@ can use that as well.
 **History** lists every send. Open one to see who got an email, who didn't,
 and why. **Save a report** makes a spreadsheet (CSV) of everyone in the send,
 for your records.
+
+### Send a follow-up
+
+To write again to people who haven't answered, open the send in **History** and
+choose **Send a follow-up**. Everyone who got that email is listed and ticked.
+**Untick anyone who has replied:** Postloom only sends email and can't see your
+replies, so check your inbox first. Then pick a template, check it and send it,
+now or later, like any other send. Nothing goes out by itself.
+
+- Anyone the first email couldn't be sent to isn't listed.
+- Each address is shown once. Unticking it takes that person off every email in
+  the follow-up, also where they shared a row with someone or would get a copy.
+- People on your "Do not email" list are left out as always.
+- Details such as names and amounts are as they were in the first send. If they
+  have changed, choose your spreadsheet again instead.
+- Files attached to the first email aren't sent again.
 
 ![History](images/history-light.png)
 

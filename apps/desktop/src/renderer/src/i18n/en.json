@@ -173,6 +173,10 @@
       "mailboxFull": "That person's mailbox is full, so the email was refused. Try again later, or reach them another way.",
       "noSuchPerson": "Your email provider says that address doesn't exist or can't receive email. Check it for typing mistakes."
     },
+    "savedListMissing": "The file for this saved list isn't where it was. It may have been moved, renamed or deleted, or be on a drive that isn't connected. Choose the file again, then save the list under the same name.",
+    "savedListUnreadable": "The file for this saved list couldn't be opened. If it's open in another program, close it and try again. If it's on a shared drive, check that you're connected.",
+    "savedListSheet": "The sheet this saved list uses isn't in the file any more. Choose the file yourself, pick the right sheet, then save the list again.",
+    "savedListsFull": "You have 100 saved lists, which is the most Postloom keeps. Remove one you no longer use, then try again.",
     "domainLookupFailed": "Postloom couldn't look up this domain. Check your internet connection and try again. Some office networks block this kind of lookup.",
     "headerLineBreak": "A subject, name or email address contains a line break. Remove it and try again.",
     "imageTooBig": "That picture file is too big (over 20 MB). Choose a smaller one.",
@@ -223,7 +227,9 @@
     "signInOtherAddress": "You signed in with a different address. Sign in as the address this account uses, or add it as a new account.",
     "accountSignedInDetails": "This account is signed in with Google or Microsoft, so its address and server can't be changed here. Connect a new account instead.",
     "passwordNeededForNewServer": "Enter the password or key again to use a different server. A saved one is never sent to a new server.",
-    "limitNeedsConfirmation": "That is more than this provider's daily figure. Open Edit on the account and confirm the higher limit there."
+    "limitNeedsConfirmation": "That is more than this provider's daily figure. Open Edit on the account and confirm the higher limit there.",
+    "followUpNobody": "Nobody got this email, so there's nobody to follow up with.",
+    "followUpNotDone": "This send isn't finished yet. Wait until it's done, or stop it, then send a follow-up."
   },
   "common": {
     "loading": "Loading…",
@@ -890,6 +896,21 @@
       "choose": "Choose a file…",
       "chooseAnother": "Choose a different file",
       "reading": "Reading your list…",
+      "savedTitle": "Saved lists",
+      "savedFrom": "{{file}}, sheet {{sheet}}",
+      "savedUse": "Use",
+      "savedUseLabel": "Use the list {{name}}",
+      "savedForget": "Remove",
+      "savedForgetLabel": "Remove the saved list {{name}}",
+      "savedForgotten": "Saved list removed. {{file}} itself hasn't been changed.",
+      "save": "Save this list for next time",
+      "saveName": "Name for this list",
+      "saveHint": "Postloom remembers where the file is and reads it again each time, so your changes are always picked up. It doesn't keep a copy of the people on it.",
+      "saveReplaces": "This replaces the saved list called “{{name}}”.",
+      "saveButton": "Save list",
+      "saveCancel": "Cancel",
+      "saved": "List saved",
+      "columnsChanged": "The columns in this file have changed since you saved the list. Check the choices below before you carry on.",
       "sheet": "Sheet",
       "sheetRows": "{{name}} ({{count}} row)",
       "sheetRows_other": "{{name}} ({{count}} rows)",
@@ -1029,6 +1050,21 @@
       "carryOnHelpOver": "Postloom starts again at the same time each day until everyone has their email: about {{days}} days. Your computer must be on and awake, with Postloom running.",
       "carryOnHelp": "If this account reaches its daily limit, Postloom starts again at the same time the next day. Your computer must be on and awake, with Postloom running.",
       "carryOnOff": "Without this, the send pauses at the limit and waits for you to carry on."
+    },
+    "followUp": {
+      "pageTitle": "Send a follow-up",
+      "intro": "Write again to the people who got an earlier email. Nothing goes out until you send it.",
+      "title": "Who should get the follow-up?",
+      "first": "They got “{{template}}” on {{when}}.",
+      "replies": "Untick anyone who has replied. Postloom only sends email and can't see your replies, so check your inbox first.",
+      "chosen": "{{count}} of {{total}} will get the follow-up",
+      "all": "Tick everyone",
+      "none": "Untick everyone",
+      "search": "Find someone",
+      "notFound": "Nobody on this list matches.",
+      "more": "Show more ({{count}} left)",
+      "notes": "People whose email couldn't be sent, or may not have arrived, aren't listed. Details are as they were in the first send, and its attached files aren't sent again.",
+      "reading": "Finding who got the first email…"
     }
   },
   "progress": {
@@ -1130,7 +1166,8 @@
       "failed": "Couldn't send",
       "skipped": "Left out",
       "uncertain": "May or may not have been sent"
-    }
+    },
+    "followUp": "Send a follow-up"
   },
   "unsubscribe": {
     "title": "A way to stop these emails",

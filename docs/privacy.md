@@ -20,6 +20,9 @@ your user account's app-data folder:
 - **Your templates**, including any pictures you add to them.
 - **The lists of people you send to:** the spreadsheet rows you choose,
   including names, email addresses and any other details in those rows.
+- **Saved lists**, if you save any: the name you give, where the spreadsheet is on
+  your computer, and which sheet and columns to use. Not the people on it: the
+  file is read again each time.
 - **History:** who each send went to, and whether each email was sent.
 - **Your settings**, and daily **backups** of all of the above.
 

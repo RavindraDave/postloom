@@ -1,3 +1,4 @@
+import { AppError } from '@postloom/core';
 import { createRepositories, openDatabase, type OpenedDatabase } from '@postloom/db';
 import type { OutgoingEmail, SmtpAccountConfig } from '@postloom/email';
 import { STARTER_GALLERY } from '@postloom/editor';
@@ -9,7 +10,8 @@ import { fakeVault } from './test-fakes';
 let opened: OpenedDatabase;
 let handlers: IpcHandlers;
 let repos: ReturnType<typeof createRepositories>;
-let picked: { name: string; bytes: Uint8Array } | null;
+let picked: { name: string; bytes: Uint8Array; path?: string } | null;
+let onDisk: Map<string, string>;
 let send: ReturnType<
   typeof vi.fn<
     (
@@ -33,6 +35,7 @@ const LIST = [
 
 beforeEach(async () => {
   picked = csv(LIST);
+  onDisk = new Map();
   opened = await openDatabase({ file: ':memory:' });
   send = vi.fn(() => Promise.resolve({ messageId: '<1@test>', accepted: [], rejected: [] }));
   repos = createRepositories(opened.db);
@@ -42,6 +45,12 @@ beforeEach(async () => {
     vault: fakeVault(),
     smtp: { verify: () => Promise.resolve(), send },
     pickSpreadsheetFile: () => Promise.resolve(picked),
+    readSpreadsheetFile: (path) => {
+      const text = onDisk.get(path);
+      return text === undefined
+        ? Promise.reject(new AppError({ code: 'NOT_FOUND', messageKey: 'errors.savedListMissing' }))
+        : Promise.resolve({ ...csv(text), path });
+    },
     todayUtc: () => TODAY,
   });
 });
@@ -106,6 +115,235 @@ describe('picking a list', () => {
     await expect(
       handlers['recipients:inspect']({ ...ref, token: '00000000-0000-4000-8000-000000000000' }),
     ).rejects.toMatchObject({ messageKey: 'errors.listGone' });
+  });
+});
+
+describe('a follow-up', () => {
+  const mapping = { to: 'Email', cc: null, bcc: null, enabled: null, attachments: 'Amount' };
+
+  it('waits until the send is over, and leaves the usual columns as they were', async () => {
+    const { account, sender, template, ref } = await setUp();
+    const check = { senderId: sender.id, fieldMap: {}, skipRows: [], sendDuplicatesOnce: false };
+    await handlers['recipients:check']({ ...ref, ...check, mapping });
+    const version = await repos.templates.snapshot(template.id, 'Sent');
+    const { id } = await repos.sends.create({
+      templateId: template.id,
+      templateVersionId: version.id,
+      senderProfileId: sender.id,
+      emailAccountId: account.id,
+      settings: { delayMs: 0, dailyLimit: 10 },
+      sourceFileName: 'invoices.csv',
+      sourceFileSha256: 'x',
+      mapping: { sheet: 'invoices', columns: mapping, fields: {} },
+      recipients: [
+        { rowNo: 2, to: ['asha@example.com'], cc: [], bcc: [], values: { Email: 'x', Name: 'A' } },
+      ],
+    });
+    const open = () => handlers['recipients:openFollowUp']({ id });
+    await repos.sends.setStatus(id, 'sending');
+    await expect(open()).rejects.toMatchObject({ messageKey: 'errors.followUpNotDone' });
+    await repos.sends.setStatus(id, 'stopped');
+    await expect(open()).rejects.toMatchObject({ messageKey: 'errors.followUpNobody' });
+
+    await opened.db.updateTable('send_recipients').set({ status: 'sent' }).execute();
+    const { list, sheet, mapping: again, ...rest } = await open();
+    expect(rest).toMatchObject({ senderId: sender.id, templateName: 'Payment reminder' });
+    const checked = await handlers['recipients:check']({
+      ...check,
+      token: list.token,
+      sheet,
+      templateId: template.id,
+      mapping: again,
+    });
+    expect(checked.toSendRows).toEqual([2]);
+    expect(await repos.settings.get('send:mapping', null)).toEqual(mapping);
+  });
+
+  it('writes nothing to someone taken out: not in a shared row, nor as a copy', async () => {
+    const { account, sender, template } = await setUp();
+    await handlers['senders:update']({ id: sender.id, defaultBcc: ['pia@example.com'] });
+    const version = await repos.templates.snapshot(template.id, 'Sent');
+    const row = (rowNo: number, to: string[], cc: string[] = []) => ({
+      rowNo,
+      to,
+      cc,
+      bcc: [],
+      values: { Email: to.join(';') },
+    });
+    const { id } = await repos.sends.create({
+      templateId: template.id,
+      templateVersionId: version.id,
+      senderProfileId: sender.id,
+      emailAccountId: account.id,
+      settings: { delayMs: 0, dailyLimit: 10 },
+      sourceFileName: 'invoices.csv',
+      sourceFileSha256: 'x',
+      mapping: { sheet: 'invoices', columns: mapping, fields: {} },
+      recipients: [
+        row(2, ['pia@example.com']),
+        row(3, ['pia@example.com', 'raj@example.com']),
+        row(4, ['sam@example.com'], ['pia@example.com', 'boss@example.com']),
+      ],
+    });
+    await repos.sends.setStatus(id, 'finished');
+    await opened.db.updateTable('send_recipients').set({ status: 'sent' }).execute();
+    const followUp = await handlers['recipients:openFollowUp']({ id });
+    expect(followUp.people.map((person) => person.to)).toEqual([
+      'pia@example.com',
+      'raj@example.com',
+      'sam@example.com',
+    ]);
+    const choices = {
+      token: followUp.list.token,
+      sheet: followUp.sheet,
+      mapping: followUp.mapping,
+      fieldMap: {},
+      senderId: sender.id,
+      leaveOut: ['Pia@example.com'],
+    };
+    const checked = await handlers['recipients:check']({
+      ...choices,
+      templateId: template.id,
+      skipRows: [],
+      sendDuplicatesOnce: false,
+    });
+    expect(checked.toSendRows).toEqual([3, 4]);
+    expect(checked.leftOut.skipped).toBe(1);
+    expect(await handlers['recipients:row']({ ...choices, rowNo: 3 })).toMatchObject({
+      to: ['raj@example.com'],
+      bcc: [],
+    });
+    expect(await handlers['recipients:row']({ ...choices, rowNo: 4 })).toMatchObject({
+      to: ['sam@example.com'],
+      cc: ['boss@example.com'],
+      bcc: [],
+    });
+  });
+});
+
+describe('saved lists', () => {
+  const PATH = '/home/asha/Private/invoices.csv';
+  const mapping = { to: 'Email', cc: null, bcc: null, enabled: null, attachments: null };
+
+  async function save(name = 'Customers', path = PATH) {
+    onDisk.set(path, LIST);
+    picked = { ...csv(LIST), path };
+    const { list } = await setUp();
+    await handlers['recipients:save']({ token: list.token, sheet: 'invoices', name, mapping });
+    const saved = await handlers['recipients:saved'](undefined);
+    return { list, saved, id: saved.find((one) => one.name === name)?.id ?? '' };
+  }
+
+  it('reads the file again each time, and keeps nobody’s details', async () => {
+    const { saved, id } = await save();
+    expect(saved).toEqual([
+      {
+        id: expect.any(String) as string,
+        name: 'Customers',
+        fileName: 'invoices.csv',
+        sheet: 'invoices',
+      },
+    ]);
+    expect(JSON.stringify(await repos.settings.get('send:savedLists', null))).not.toContain(
+      'asha@',
+    );
+
+    onDisk.set(PATH, `${LIST}\neve@example.com,Eve,INV-6,£2,6 Oct`);
+    const opened = await handlers['recipients:openSaved']({ id });
+    expect(opened).toMatchObject({
+      name: 'Customers',
+      sheet: 'invoices',
+      mapping,
+      columnsChanged: false,
+      list: { sheets: [{ name: 'invoices', rowCount: 6 }] },
+    });
+    // The screen never learns which folder it is in.
+    expect(JSON.stringify([saved, opened])).not.toContain('Private');
+  });
+
+  it('says when the columns it used have changed', async () => {
+    const { id } = await save();
+    onDisk.set(PATH, 'Mail,Email address,Send?\nx,asha@example.com,no');
+    expect(await handlers['recipients:openSaved']({ id })).toMatchObject({
+      columnsChanged: true,
+      mapping: { to: null, enabled: 'Send?' },
+    });
+    // A new column that changes nothing is no reason to ask.
+    onDisk.set(PATH, 'Email,First Name,Notes\nasha@example.com,Asha,x');
+    expect(await handlers['recipients:openSaved']({ id })).toMatchObject({
+      columnsChanged: false,
+      mapping,
+    });
+  });
+
+  it('keeps the choices made, even where Postloom would guess differently', async () => {
+    const text = 'Email,Bcc,Send?\nasha@example.com,ben@example.com,no';
+    onDisk.set(PATH, text);
+    picked = { ...csv(text), path: PATH };
+    const list = await handlers['recipients:pick'](undefined);
+    await handlers['recipients:save']({
+      token: list?.token ?? '',
+      sheet: 'invoices',
+      name: 'All',
+      mapping,
+    });
+    const [saved] = await handlers['recipients:saved'](undefined);
+    const open = () => handlers['recipients:openSaved']({ id: saved?.id ?? '' });
+    expect(await open()).toMatchObject({ columnsChanged: false, mapping });
+    // Something added elsewhere doesn't bring back what was turned off.
+    onDisk.set(PATH, 'Email,Bcc,Send?,Notes\nasha@example.com,ben@example.com,no,x');
+    expect(await open()).toMatchObject({ columnsChanged: false, mapping });
+  });
+
+  it('never moves to another column with the same heading', async () => {
+    const text = 'Email,Email,Name\ncustomer@example.com,manager@example.com,Asha';
+    onDisk.set(PATH, text);
+    picked = { ...csv(text), path: PATH };
+    const list = await handlers['recipients:pick'](undefined);
+    const token = list?.token ?? '';
+    await handlers['recipients:save']({ token, sheet: 'invoices', name: 'All', mapping });
+    const [saved] = await handlers['recipients:saved'](undefined);
+    onDisk.set(PATH, 'Email,Name\nmanager@example.com,Asha');
+    // Nobody can be sent to until the column is chosen again.
+    expect(await handlers['recipients:openSaved']({ id: saved?.id ?? '' })).toMatchObject({
+      columnsChanged: true,
+      mapping: { to: null },
+    });
+  });
+
+  it('explains a file or a sheet that has gone, and keeps the list', async () => {
+    const { id } = await save();
+    const all = await repos.settings.get<object[]>('send:savedLists', []);
+    await repos.settings.set('send:savedLists', [{ ...all[0], sheet: 'Old' }]);
+    await expect(handlers['recipients:openSaved']({ id })).rejects.toMatchObject({
+      messageKey: 'errors.savedListSheet',
+    });
+    onDisk.clear();
+    await expect(handlers['recipients:openSaved']({ id })).rejects.toMatchObject({
+      messageKey: 'errors.savedListMissing',
+    });
+    expect(await handlers['recipients:saved'](undefined)).toHaveLength(1);
+  });
+
+  it('replaces one with the same name or the same sheet, and removes one', async () => {
+    const { list } = await save('Customers');
+    const names = async () =>
+      (await handlers['recipients:saved'](undefined)).map((one) => one.name);
+    const again = { token: list.token, sheet: 'invoices', mapping };
+    await handlers['recipients:save']({ ...again, name: 'Clients' });
+    expect(await names()).toEqual(['Clients']);
+
+    onDisk.set('/b/invoices.csv', LIST);
+    picked = { ...csv(LIST), path: '/b/invoices.csv' };
+    const other = await handlers['recipients:pick'](undefined);
+    await handlers['recipients:save']({ ...again, token: other?.token ?? '', name: 'Bills' });
+    expect(await names()).toEqual(['Bills', 'Clients']);
+    await handlers['recipients:save']({ ...again, token: other?.token ?? '', name: 'clients' });
+    expect(await names()).toEqual(['clients']);
+
+    const [left] = await handlers['recipients:saved'](undefined);
+    await handlers['recipients:forgetSaved']({ id: left?.id ?? '' });
+    expect(await names()).toEqual([]);
   });
 });
 

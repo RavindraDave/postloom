@@ -165,6 +165,13 @@
         ]
       },
       {
+        "heading": "Using the same list again",
+        "body": [
+          "Once you've chosen a file, choose Save this list for next time and give it a name. It then appears under Saved lists in Send emails.",
+          "Postloom remembers where the file is, the sheet and the columns, and reads the file again each time. If you move or rename the file, choose it again and save it under the same name."
+        ]
+      },
+      {
         "heading": "What Postloom checks",
         "body": [
           "Before anything is sent, Postloom checks every row: addresses that aren't valid, empty details, repeated addresses, people on your “Do not email” list, today's limit, and attachments. Anything that must be fixed stops the send until it's fixed or left out."
@@ -237,6 +244,13 @@
         "heading": "History",
         "body": [
           "History lists every send. Open one to see who got an email, who didn't, and why. Try the failed ones again resends only to people whose email couldn't be sent."
+        ]
+      },
+      {
+        "heading": "Send a follow-up",
+        "body": [
+          "Open a finished send and choose Send a follow-up to write again to everyone who got that email. Untick anyone who has replied: Postloom only sends email and can't see your replies, so check your inbox first.",
+          "Then pick a template, check it and send it now or later. Nothing goes out by itself, and files attached to the first email aren't sent again."
         ]
       },
       {

@@ -421,11 +421,60 @@ export interface ListRef {
 export interface ListChoices extends ListRef {
   mapping: ColumnMappingInfo;
   fieldMap: FieldMapInfo;
+  /** Addresses that get none of these emails (people who replied). */
+  leaveOut?: string[];
 }
 
 /** Opens the computer's file picker for a spreadsheet; resolves to null when cancelled. */
 export function usePickList() {
   return useMutation({ mutationFn: () => unwrap(window.postloom.recipients.pick()) });
+}
+
+const SAVED_LISTS = ['savedLists'] as const;
+
+export function useSavedLists() {
+  return useQuery({
+    queryKey: SAVED_LISTS,
+    queryFn: () => unwrap(window.postloom.recipients.saved()),
+  });
+}
+
+export function useSaveList() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      token: string;
+      sheet: string;
+      name: string;
+      mapping: ColumnMappingInfo;
+    }) => unwrap(window.postloom.recipients.save(input)),
+    onSuccess: () => client.invalidateQueries({ queryKey: SAVED_LISTS }),
+  });
+}
+
+export function useOpenSavedList() {
+  return useMutation({
+    mutationFn: (input: { id: string }) => unwrap(window.postloom.recipients.openSaved(input)),
+  });
+}
+
+/** Everyone who got a send's email, read once: the choices made about them belong to this list. */
+export function useFollowUp(sendId: string) {
+  return useQuery({
+    queryKey: ['followUp', sendId],
+    queryFn: () => unwrap(window.postloom.recipients.openFollowUp({ id: sendId })),
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  });
+}
+
+export function useForgetSavedList() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string }) => unwrap(window.postloom.recipients.forgetSaved(input)),
+    onSuccess: () => client.invalidateQueries({ queryKey: SAVED_LISTS }),
+  });
 }
 
 /** A sheet's columns, first rows and the best guess at matching them. */

@@ -73,3 +73,51 @@ export function reconcileMapping(saved: Partial<ColumnMapping>, headers: string[
     attachments: keep(saved.attachments, guess.attachments),
   };
 }
+
+/**
+ * The columns a saved list used, found again in a file that may have changed.
+ * Its own choices stand, including "none", unless they can't be followed:
+ * - a column that has gone, or whose name doesn't say for sure which one it is
+ *   (a shared heading, or none), is not guessed at: it must be chosen again;
+ * - a new column that looks made for the job (such as "Send?") is picked up.
+ * `changed` says the person should look.
+ */
+export function reopenMapping(
+  saved: ColumnMapping,
+  before: string[],
+  now: string[],
+): { mapping: ColumnMapping; changed: boolean } {
+  if (before.length === now.length && before.every((header, i) => header === now[i])) {
+    return { mapping: saved, changed: false };
+  }
+  const guess = guessMapping(now);
+  // `toRecipientTable` tells repeated headings apart by a number, "Email (2)",
+  // and names empty ones by their place, "Column C": both can move.
+  const heading = (header: string) => header.toLowerCase().replace(/ \(\d+\)$/, '');
+  const onlyOne = (column: string, headers: string[]) =>
+    headers.filter((header) => heading(header) === heading(column)).length === 1;
+  const sure = (column: string | null) =>
+    column === null ||
+    (now.includes(column) &&
+      !/^Column [A-Z]+$/.test(column) &&
+      onlyOne(column, before) &&
+      onlyOne(column, now));
+
+  let changed = false;
+  const find = (key: keyof ColumnMapping): string | null => {
+    const suggested = guess[key];
+    const added = suggested !== null && !before.includes(suggested);
+    if (saved[key] === null ? !added : sure(saved[key])) return saved[key];
+    changed = true;
+    // Without its "Send?" column a list would go to everyone: take the likeliest one.
+    return saved[key] === null || key === 'enabled' ? suggested : null;
+  };
+  const mapping = {
+    to: find('to'),
+    cc: find('cc'),
+    bcc: find('bcc'),
+    enabled: find('enabled'),
+    attachments: find('attachments'),
+  };
+  return { mapping, changed };
+}

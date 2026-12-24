@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyDoNotEmail } from '@postloom/core';
 import { checkRecipients, LEFT_OFF_SHOWN, type CheckInput } from './checks';
-import { guessMapping, matchFields, reconcileMapping } from './mapping';
+import { guessMapping, matchFields, reconcileMapping, reopenMapping } from './mapping';
 import { buildRecipients, splitAddresses, splitPaths } from './recipients';
 import { columnLetter, toRecipientTable } from './table';
 
@@ -329,5 +329,36 @@ describe('single-column lists', () => {
     const single = toRecipientTable([['Email'], ['a@example.com'], ['b@example.com']]);
     expect(single.headers).toEqual(['Email']);
     expect(single.rows).toHaveLength(2);
+  });
+});
+
+describe('opening a saved list whose file may have changed', () => {
+  const none = { to: 'Email', cc: null, bcc: null, enabled: null, attachments: null };
+  const open = (saved: Partial<typeof none> | object, before: string[], now: string[]) =>
+    reopenMapping({ ...none, ...saved }, before, now);
+
+  it('keeps every choice when nothing it relied on changed', () => {
+    const before = ['Email', 'Bcc', 'Send?'];
+    expect(open({}, before, before)).toEqual({ mapping: none, changed: false });
+    expect(open({}, before, ['Notes', ...before])).toEqual({ mapping: none, changed: false });
+  });
+
+  it('asks again rather than guess who gets the email', () => {
+    const gone = { mapping: { ...none, to: null }, changed: true };
+    expect(open({}, ['Email', 'Name'], ['E-mail', 'Name'])).toEqual(gone);
+    // Which "Email" is which can't be told once anything has changed.
+    expect(open({}, ['Email', 'Email (2)'], ['Email'])).toEqual(gone);
+    expect(open({}, ['Email'], ['Email', 'email (2)'])).toEqual(gone);
+    expect(open({}, ['Email', 'Email (2)'], ['Email', 'Email (2)', 'Notes'])).toEqual(gone);
+    // Columns without a heading are named by their place.
+    expect(open({ to: 'Column C' }, ['A', 'B', 'Column C'], ['A', 'Column B', 'Column C'])).toEqual(
+      gone,
+    );
+  });
+
+  it('keeps to who should be sent to, and says so', () => {
+    const picked = { mapping: { ...none, enabled: 'Send?' }, changed: true };
+    expect(open({}, ['Email'], ['Email', 'Send?'])).toEqual(picked);
+    expect(open({ enabled: 'Include' }, ['Email', 'Include'], ['Email', 'Send?'])).toEqual(picked);
   });
 });
