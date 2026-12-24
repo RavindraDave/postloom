@@ -124,6 +124,15 @@ export interface SendsTable {
   scheduled_zone: string | null;
   /** Set when that start was noticed too late; the person is asked before anything is sent. */
   missed_at: string | null;
+  /** The AI app that prepared the send (ADR 0010); null for a person's own sends. */
+  prepared_by_client_id: string | null;
+  prepared_by_name: string | null;
+  prepared_note: string | null;
+  /** When a person approved it, and the fingerprint of exactly what they approved. */
+  approved_at: string | null;
+  approved_fingerprint: string | null;
+  /** Why it will never be sent: `declined`, `expired` or `withdrawn`. */
+  closed_because: string | null;
 }
 
 export interface SendRecipientsTable {

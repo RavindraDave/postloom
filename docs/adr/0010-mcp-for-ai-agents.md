@@ -1,6 +1,6 @@
 # ADR 0010: Letting AI apps help prepare a send (MCP), never send one
 
-- **Status:** Proposed
+- **Status:** Accepted; being built (slice 1: the approval check is in, its screen is next)
 - **Date:** 2026-12-22
 - **Deciders:** Ravindra Dave
 
@@ -103,7 +103,7 @@ The existing rule holds: nobody but the person names a file.
 - `prepare_send` creates a send with status **`draft`**: template version frozen, people frozen, "prepared by <app>". Nothing can start a `draft` send except approval.
 - A prepared send **can't be changed**. No tool edits one; to change anything the app withdraws it and prepares a new one, which needs its own approval.
 - Postloom shows "<App> prepared a send for you to check". The **review screen** shows what the Send wizard's Check step shows, plus: who prepared it and their note; the email as real people will get it, with stepping through people; **every link with its real address**; any Cc/Bcc; attachments; and "Send a test to me".
-- The main process computes a **fingerprint** (SHA-256) of everything that decides what goes out: the frozen template version, the sender's name, address, reply-to, signature and brand, the account, the limits, and every person's addresses, details and attachments. The review screen receives it with the data it displays.
+- The main process computes a **fingerprint** (SHA-256) of everything that decides what goes out: the frozen template version, the sender's name, address, reply-to, signature and brand, the account, the limits, and every person's addresses, details and attachments (the files' contents too). The review screen receives it with the data it displays.
 - **"Send N emails"** calls `sends:approve { id, fingerprint }`. The main process computes the fingerprint again; only if it matches is the approval stored (`approved_at`, `approved_fingerprint`) and the send started (or scheduled, [ADR 0009](0009-scheduled-sends.md)). It is computed once more just before the first email. Any difference, for example the sender edited in between, cancels the approval and returns to the review screen with "This changed since you approved it".
 - The 10-second "change your mind" countdown always applies to a prepared send, whatever the setting.
 - Approval exists **only** as an IPC call from Postloom's own window (frame checked, as every IPC call). The MCP code receives a narrow set of functions that contains no way to start, approve or resume; a lint rule stops `src/main/mcp` importing the send service, the IPC handlers, accounts or secrets.
