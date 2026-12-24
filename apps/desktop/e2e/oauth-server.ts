@@ -82,7 +82,7 @@ export async function startFakeOAuth(
     scope = '',
   ) => {
     const accessToken = next(`${provider}-access`);
-    const forGraph = scope.includes('https://graph.microsoft.com/');
+    const forGraph = scope.split(' ').includes('https://graph.microsoft.com/Mail.Send');
     (forGraph ? state.graphTokens : state.validAccessTokens).add(accessToken);
     const body: Record<string, unknown> = {
       access_token: accessToken,
