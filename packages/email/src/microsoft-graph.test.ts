@@ -174,6 +174,8 @@ describe('sending with Microsoft Graph', () => {
     [{ status: 403, code: 'ErrorSendAsDenied' }, 'blocked', 'senderRefused'],
     [{ status: 429, code: 'ErrorSubmissionQuotaExceeded' }, 'blocked', 'providerLimit'],
     [{ status: 403, code: 'ErrorAccessDenied' }, 'auth', undefined],
+    // About the account, not the person: the send pauses with everyone still to go.
+    [{ status: 404, code: 'MailboxNotEnabledForRESTAPI' }, 'auth', undefined],
     [{ status: 400, code: 'constructor' }, 'rejected', undefined],
     // Microsoft may have taken it: never sent again by itself.
     [{ status: 503 }, 'uncertain', undefined],
@@ -246,5 +248,14 @@ describe('checking a Microsoft account', () => {
     await expect(verifySmtpAccount(account(graph.base))).rejects.toMatchObject({
       messageKey: 'errors.emailAuthFailed',
     });
+  });
+
+  it.each([
+    [429, 'errors.refusal.providerRate'],
+    [503, 'errors.emailConnectionFailed'],
+    [404, 'errors.emailSendFailed'],
+  ])('does not pass on an answer of %i', async (status, messageKey) => {
+    const graph = await startGraph({ status });
+    await expect(verifySmtpAccount(account(graph.base))).rejects.toMatchObject({ messageKey });
   });
 });

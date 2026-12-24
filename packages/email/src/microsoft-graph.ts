@@ -27,6 +27,13 @@ export const tooBigForGraph = (error: unknown): boolean =>
 const sendUrl = (config: SmtpAccountConfig) =>
   `${config.graphApiBase ?? GRAPH_API_BASE}/v1.0/me/sendMail`;
 
+const NO_MAILBOX = new Set([
+  'MailboxNotEnabledForRESTAPI',
+  'MailboxNotSupportedForRESTAPI',
+  'MailboxNotHostedInExchangeOnline',
+  'ErrorNonExistentMailbox',
+]);
+
 /** What an HTTP answer means, in SMTP terms. `body` is read only for its error code. */
 function failureFor(status: number, body: unknown): ApiSendError {
   if (status === 413) return new ApiSendError('The email is too big for Graph', TOO_BIG, 552);
@@ -35,7 +42,8 @@ function failureFor(status: number, body: unknown): ApiSendError {
     return new ApiSendError('Microsoft is busy', 'EGRAPHBUSY', 421, refusal);
   }
   if (refusal) return new ApiSendError('Microsoft refused', 'EGRAPHREFUSED', 550, refusal);
-  if (status === 401 || status === 403) {
+  // No mailbox is about the account, so the send pauses; signing in again says why.
+  if (status === 401 || status === 403 || NO_MAILBOX.has(graphErrorCode(body))) {
     return new ApiSendError('Microsoft refused the sign-in', 'EAUTH', 535);
   }
   if (status >= 400 && status < 500) {
@@ -74,13 +82,6 @@ export async function sendWithGraph(
   };
 }
 
-const NO_MAILBOX = new Set([
-  'MailboxNotEnabledForRESTAPI',
-  'MailboxNotSupportedForRESTAPI',
-  'MailboxNotHostedInExchangeOnline',
-  'ErrorNonExistentMailbox',
-]);
-
 /**
  * Checks that the account may send, without sending. The send-only permission
  * can't look at anything, so this offers an email that isn't one ("!" isn't
@@ -94,5 +95,8 @@ export async function checkGraphAccess(config: SmtpAccountConfig): Promise<void>
   if (NO_MAILBOX.has(graphErrorCode(body))) {
     throw new AppError({ code: 'EMAIL_AUTH_FAILED', messageKey: 'errors.noMailbox' });
   }
-  if (response.status === 401 || response.status === 403) throw failureFor(response.status, body);
+  // Only a complaint about the email itself (400) shows that the account is fine.
+  if (response.status === 400) return;
+  if (response.status >= 500) throw new ApiSendError('Microsoft had a problem', 'ECONNECTION');
+  throw failureFor(response.status, body);
 }
