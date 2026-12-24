@@ -1,7 +1,11 @@
 import {
+  DKIM_STATES,
+  DMARC_STATES,
   isPlausibleEmail,
   PROVIDER_IDS,
+  SPF_STATES,
   type AppErrorShape,
+  type DomainCheck,
   type ProviderId,
 } from '@postloom/core';
 import {
@@ -286,6 +290,21 @@ const nameInHeaderSchema = z
   .min(1)
   .max(120)
   .refine((value) => !/[\r\n"<>]/.test(value), 'Names cannot contain line breaks, quotes or < >');
+
+const domainName = z.string().max(254);
+export const domainCheckSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('own'),
+    domain: domainName,
+    spf: z.enum(SPF_STATES),
+    dkim: z.enum(DKIM_STATES),
+    dmarc: z.enum(DMARC_STATES),
+    include: z.string().max(100).nullable(),
+  }),
+  z.object({ kind: z.literal('provider'), domain: domainName }),
+  z.object({ kind: z.literal('mismatch'), domain: domainName }),
+  z.object({ kind: z.literal('noDomain'), domain: domainName }),
+]) satisfies z.ZodType<DomainCheck>;
 
 /** Most people a sender can always copy in, for Cc and for Bcc. */
 export const MAX_COPIES = 5;
@@ -654,6 +673,8 @@ export const ipcContract = {
     input: z.object({ id: idSchema, brand: brandInputSchema.nullable() }),
     output: senderSchema,
   },
+  /** Looks up whether the sender's domain lets its account send for it. */
+  'senders:checkDomain': { input: byId, output: domainCheckSchema },
   /** Opens the computer's file picker; null if the person cancels. */
   'assets:pickImage': { input: z.undefined(), output: assetSchema.nullable() },
   /** Total bytes of the given pictures (for the checklist's "heavy pictures" warning). */
@@ -947,6 +968,7 @@ export interface PostloomApi {
     update: Call<'senders:update'>;
     delete: Call<'senders:delete'>;
     setBrand: Call<'senders:setBrand'>;
+    checkDomain: Call<'senders:checkDomain'>;
   };
   recipients: {
     pick: Call<'recipients:pick'>;

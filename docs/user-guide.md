@@ -126,6 +126,14 @@ sent from that sender use it.
 
 ![A brand look with a logo](images/brand-look-light.png)
 
+**Domain check** is for senders at your own domain, such as
+`accounts@brightlane.example`. Press **Check** and Postloom looks up whether
+the domain is set up for your email account to send for it, which helps keep
+your emails out of spam. It checks three public settings (SPF, DKIM and DMARC),
+says which need a change, and gives the text to add where it knows it. The
+settings themselves are changed where your domain is looked after, not in
+Postloom. A good result can't promise that every email reaches the inbox.
+
 A sender can also have a **signature**: a few lines like your name, job title,
 phone number and website. Format it like the letter: bold, italic, underline,
 text colour and highlight; web addresses become links as you type them. Add it

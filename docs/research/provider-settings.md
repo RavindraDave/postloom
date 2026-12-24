@@ -77,3 +77,19 @@ screens before adding them to the hints:
   per-stream token and a second preset.
 - Zoho regional servers, Amazon SES region list, Mailgun's contract-only AU server.
 - SparkPost, Proton Mail, web hosts (GoDaddy, Namecheap, Hostinger, IONOS, Titan): not checked.
+
+## Domain records (SPF and DKIM)
+
+Used by the domain check (`packages/core/src/domain/domain-check.ts`). Checked
+23 December 2026.
+
+| Provider | SPF include | DKIM key name | Label | Sources |
+|---|---|---|---|---|
+| Google | `_spf.google.com` | `google` is only the default, so no key there proves nothing | OFFICIAL-SNIPPET (SPF); UNCONFIRMED (key name) | https://knowledge.workspace.google.com/admin/security/set-up-spf |
+| Microsoft 365 | `spf.protection.outlook.com` | Always `selector1` and `selector2` | CONFIRMED | https://learn.microsoft.com/defender-office-365/email-authentication-spf-configure ; https://learn.microsoft.com/defender-office-365/email-authentication-dkim-configure |
+| Zoho Mail | `zohomail.com`; other Zoho names are accepted too | Chosen by the person, so not looked up | OFFICIAL-SNIPPET | https://www.zoho.com/mail/help/adminconsole/spf-configuration.html |
+| Fastmail | `spf.messagingengine.com` | Always `fm1`, `fm2` and `fm3` | OFFICIAL-SNIPPET | https://www.fastmail.help/hc/en-us/articles/360060591153-Manual-DNS-configuration |
+| SendGrid, Mailjet, Resend | Not checked | `s1`/`s2`, `mailjet`, `resend`. Only a key that is found counts; none found is shown as "can't tell" | UNCONFIRMED | |
+
+Gmail asks senders of about 5,000 or more emails a day for SPF, DKIM and DMARC
+(OFFICIAL-SNIPPET, https://support.google.com/mail/answer/81126).

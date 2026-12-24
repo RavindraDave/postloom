@@ -398,6 +398,13 @@ export function useSetBrand() {
   });
 }
 
+/** Checks a sender's domain; only ever when someone asks. */
+export function useCheckDomain() {
+  return useMutation({
+    mutationFn: (input: { id: string }) => unwrap(window.postloom.senders.checkDomain(input)),
+  });
+}
+
 /** Opens the computer's file picker for an HTML email; resolves to null when cancelled. */
 export function usePickHtml() {
   return useMutation({ mutationFn: () => unwrap(window.postloom.templates.pickHtml()) });

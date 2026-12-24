@@ -85,7 +85,7 @@ test('the preload exposes only the typed Postloom API', async ({ page }) => {
       'testConnection',
       'update',
     ],
-    senders: ['create', 'delete', 'list', 'setBrand', 'update'],
+    senders: ['checkDomain', 'create', 'delete', 'list', 'setBrand', 'update'],
     assets: ['pickImage', 'totalSize'],
     // The screen never gets a file path, only a token for the picked list.
     recipients: [
