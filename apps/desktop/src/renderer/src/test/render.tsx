@@ -9,6 +9,8 @@ import {
   type ScheduleChoice,
   type ScheduleTimePreview,
   type SendPerson,
+  type ReviewEmail,
+  type SendReview,
   type SendSummary,
   type SenderInfo,
   type PostloomApi,
@@ -106,6 +108,7 @@ export const sampleSend: SendSummary = {
   scheduledFor: null,
   scheduledZone: null,
   carryOn: false,
+  preparedBy: null,
 };
 
 /** A send scheduled for 9:00 the next morning in Kolkata, not yet started. */
@@ -121,6 +124,37 @@ export const scheduledSend: SendSummary = {
   schedule: 'scheduled',
   scheduledFor: '2026-09-26T03:30:00.000Z',
   scheduledZone: 'Asia/Kolkata',
+};
+
+/** A send an AI app prepared, waiting for approval. */
+export const sampleReview: SendReview = {
+  id: 'send5',
+  preparedBy: 'Helper',
+  note: 'October reminders',
+  expiresAt: '2026-10-02T09:00:00.000Z',
+  fingerprint: 'a'.repeat(64),
+  templateName: 'Payment reminder',
+  senderName: 'Asha (Accounts)',
+  from: { name: 'Asha Kapoor', address: 'asha@example.com' },
+  replyTo: null,
+  accountName: 'Office Gmail',
+  accountAddress: 'asha@example.com',
+  fileName: 'customers.xlsx',
+  toSendRows: [2, 3],
+  leftOut: { skipped: 0, disabled: 0, doNotEmail: 1, duplicate: 0 },
+  remainingToday: 450,
+  delayMs: 2000,
+};
+
+export const sampleReviewEmail: ReviewEmail = {
+  rowNo: 2,
+  to: ['ben@example.com'],
+  cc: [],
+  bcc: ['hidden@example.com'],
+  subject: 'Invoice INV-2',
+  html: '<p>Hello</p>',
+  links: ['https://pay.example.com/'],
+  attachments: [{ name: 'one.pdf', folder: '/home/asha/Invoices', usable: true }],
 };
 
 type DeepPartial<T> = { [K in keyof T]?: Partial<T[K]> };
@@ -258,6 +292,10 @@ export function mockApi(overrides: DeepPartial<PostloomApi> = {}): PostloomApi {
     },
     sends: {
       start: vi.fn(() => ok(sampleSend)),
+      review: vi.fn(() => ok(sampleReview)),
+      reviewEmail: vi.fn(({ rowNo }: { rowNo: number }) => ok({ ...sampleReviewEmail, rowNo })),
+      reviewTest: vi.fn(() => ok({ sentTo: 'asha@example.com' })),
+      approve: vi.fn(() => ok(sampleSend)),
       get: vi.fn(() => ok(sampleSend)),
       list: vi.fn(() => ok([])),
       pause: vi.fn(() => ok(sampleSend)),

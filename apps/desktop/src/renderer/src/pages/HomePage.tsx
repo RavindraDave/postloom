@@ -40,6 +40,8 @@ export function HomePage() {
   const templateCount = templates.data?.length ?? 0;
   // A send that is only scheduled hasn't sent anything yet.
   const hasSent = (sends.data ?? []).some((send) => send.startedAt !== null);
+  // Prepared by an AI app, waiting for a person's yes.
+  const toApprove = (sends.data ?? []).filter((send) => send.status === 'draft');
   // Sends that start by themselves, and those waiting for an answer about that.
   const scheduled = (sends.data ?? []).filter((send) => send.schedule !== null);
 
@@ -105,6 +107,34 @@ export function HomePage() {
           {t('home.intro')}
         </Text>
       </div>
+      {toApprove.length > 0 && (
+        <Stack gap="sm" component="section" aria-labelledby="to-approve-title">
+          <Title order={2} size="h3" id="to-approve-title">
+            {t('review.homeTitle')}
+          </Title>
+          {toApprove.map((send) => (
+            <Paper key={send.id} withBorder p="lg" radius="lg">
+              <Group justify="space-between" wrap="nowrap">
+                <Stack gap={2}>
+                  <Title order={3} size="h4">
+                    {t('review.homeCard', { by: send.preparedBy })}
+                  </Title>
+                  <Text size="sm" c="var(--pl-muted)">
+                    {t('schedule.cardTitle', { template: send.templateName, file: send.fileName })}
+                  </Text>
+                </Stack>
+                <Button
+                  component={Link}
+                  to={`/review/${send.id}`}
+                  aria-label={`${t('review.open')}: ${send.templateName}`}
+                >
+                  {t('review.open')}
+                </Button>
+              </Group>
+            </Paper>
+          ))}
+        </Stack>
+      )}
       {scheduled.length > 0 && (
         <Stack gap="sm" component="section" aria-labelledby="scheduled-title">
           <Title order={2} size="h3" id="scheduled-title">

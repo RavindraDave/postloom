@@ -1,5 +1,5 @@
 import { createRepositories, openDatabase, type OpenedDatabase } from '@postloom/db';
-import type { Mailer } from '@postloom/email';
+import type { Mailer, OutgoingEmail } from '@postloom/email';
 import { STARTER_GALLERY } from '@postloom/editor';
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,6 +17,7 @@ let services: ReturnType<typeof createMainServices>;
 let folder: string;
 let nowMs: number;
 let delivered: string[];
+let tests: OutgoingEmail[];
 let canSignIn: boolean;
 
 beforeEach(async () => {
@@ -26,6 +27,7 @@ beforeEach(async () => {
   writeFileSync(join(folder, 'one.pdf'), 'invoice one');
   nowMs = Date.now();
   delivered = [];
+  tests = [];
   canSignIn = true;
   const vault = fakeVault();
   const mailer: Mailer = {
@@ -45,7 +47,13 @@ beforeEach(async () => {
         return vault.decrypt(cipher);
       },
     },
-    smtp: { verify: () => Promise.resolve(), send: () => Promise.reject(new Error('unused')) },
+    smtp: {
+      verify: () => Promise.resolve(),
+      send: (_config, email) => {
+        tests.push(email);
+        return Promise.resolve({ messageId: '<test@test>', accepted: [], rejected: [] });
+      },
+    },
     pickSpreadsheetFile: () =>
       Promise.resolve({
         name: 'invoices.csv',
@@ -300,5 +308,59 @@ describe('a send an AI app prepared', () => {
     });
     expect((await repos.sends.get(id)).prepared?.closedBecause).toBe('expired');
     expect(delivered).toEqual([]);
+  });
+
+  it('shows the person exactly what goes out, and where links and files come from', async () => {
+    const { id } = await prepare();
+    const { handlers } = services;
+    await opened.db
+      .updateTable('send_recipients')
+      .set({ bcc: 'hidden@example.com' })
+      .where('row_no', '=', 2)
+      .execute();
+    const shown = await handlers['sends:review']({ id });
+    expect(shown).toMatchObject({
+      preparedBy: 'Helper',
+      note: 'October reminders',
+      templateName: 'Payment reminder',
+      senderName: 'Accounts',
+      from: { name: 'Asha Kapoor', address: 'office@example.com' },
+      accountName: 'Office',
+      toSendRows: [2, 3],
+      leftOut: { skipped: 0, disabled: 0, doNotEmail: 0, duplicate: 0 },
+    });
+    const row = { id, fingerprint: shown.fingerprint, rowNo: 2 };
+    const email = await handlers['sends:reviewEmail'](row);
+    expect(email).toMatchObject({
+      to: ['asha@example.com'],
+      bcc: ['hidden@example.com'],
+      subject: 'Invoice INV-1',
+      attachments: [{ name: 'one.pdf', folder, usable: true }],
+    });
+    expect(email.html).toContain('Asha');
+
+    // The test goes to the account's own address, and to nobody in the row.
+    expect(await handlers['sends:reviewTest'](row)).toEqual({ sentTo: 'office@example.com' });
+    expect(tests).toHaveLength(1);
+    expect(tests[0]).toMatchObject({
+      to: ['office@example.com'],
+      cc: [],
+      bcc: [],
+      subject: '[Test] Invoice INV-1',
+    });
+    expect(await status(id)).toBe('draft');
+
+    // Only the send as it was reviewed can be looked at or approved.
+    const other = { ...row, fingerprint: '0'.repeat(64) };
+    for (const refused of [
+      () => handlers['sends:reviewEmail'](other),
+      () => handlers['sends:reviewTest'](other),
+      () => handlers['sends:approve'](other),
+    ]) {
+      await expect(refused()).rejects.toMatchObject({ messageKey: 'errors.preparedChanged' });
+    }
+    await handlers['sends:approve'](row);
+    await settled();
+    expect(delivered).toHaveLength(2);
   });
 });

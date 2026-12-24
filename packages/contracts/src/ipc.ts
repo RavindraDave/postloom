@@ -144,7 +144,14 @@ export const saveTemplateInputSchema = z.object({
   snapshot: z.boolean().optional(),
 });
 
+/** A SHA-256, standing for exactly what a person was shown. */
+const fingerprintSchema = z.string().regex(/^[0-9a-f]{64}$/);
+
 const byId = z.object({ id: idSchema });
+const reviewedRowSchema = byId.extend({
+  fingerprint: fingerprintSchema,
+  rowNo: z.number().int(),
+});
 const ok = z.object({ ok: z.literal(true) });
 
 // ------------------------------------------------------ Accounts and senders
@@ -561,6 +568,56 @@ export const sendSummarySchema = z.object({
   scheduledZone: z.string().nullable(),
   /** Whether the person chose, for this send, that it carries on by itself after the daily limit. */
   carryOn: z.boolean(),
+  /** The AI app that prepared it, for a person to approve; null for a person's own sends. */
+  preparedBy: z.string().nullable(),
+});
+
+/** A send an AI app prepared, as the person is asked to approve it (ADR 0010 §6). */
+export const sendReviewSchema = z.object({
+  id: idSchema,
+  preparedBy: z.string(),
+  note: z.string(),
+  /** When it ends unsent if nobody approves it. */
+  expiresAt: z.string(),
+  /** Stands for exactly these emails; approving sends it back. */
+  fingerprint: fingerprintSchema,
+  templateName: z.string(),
+  senderName: z.string(),
+  from: z.object({ name: z.string(), address: z.string() }),
+  replyTo: z.string().nullable(),
+  accountName: z.string(),
+  accountAddress: z.string(),
+  fileName: z.string(),
+  /** Row numbers of the people who will get an email, in order. */
+  toSendRows: z.array(z.number().int()),
+  leftOut: z.object({
+    skipped: countSchema,
+    disabled: countSchema,
+    doNotEmail: countSchema,
+    duplicate: countSchema,
+  }),
+  remainingToday: countSchema,
+  delayMs: z.number().min(0),
+});
+
+/** One person's email in such a send, made exactly as it would go out. */
+export const reviewEmailSchema = z.object({
+  rowNo: z.number().int(),
+  to: z.array(z.string()),
+  cc: z.array(z.string()),
+  bcc: z.array(z.string()),
+  subject: z.string(),
+  html: z.string(),
+  /** Where every link in it really goes. */
+  links: z.array(z.string()),
+  attachments: z.array(
+    z.object({
+      name: z.string(),
+      folder: z.string(),
+      /** False when it is missing, private or too big, so this person's email would fail. */
+      usable: z.boolean(),
+    }),
+  ),
 });
 
 export const sendProblemSchema = z.object({
@@ -801,6 +858,17 @@ export const ipcContract = {
   /** Why a send on hold was held, worked out afresh. */
   'sends:heldBecause': { input: byId, output: holdReasonsSchema },
   'sends:get': { input: byId, output: sendSummarySchema },
+  /** What a send prepared by an AI app would do. Changes nothing. */
+  'sends:review': { input: byId, output: sendReviewSchema },
+  /** One person's email in the send being reviewed. */
+  'sends:reviewEmail': { input: reviewedRowSchema, output: reviewEmailSchema },
+  /** Sends that email to the account's own address, never to the person. */
+  'sends:reviewTest': { input: reviewedRowSchema, output: z.object({ sentTo: z.string() }) },
+  /** Starts it, only if it is still exactly what was reviewed. */
+  'sends:approve': {
+    input: byId.extend({ fingerprint: fingerprintSchema }),
+    output: sendSummarySchema,
+  },
   /** Recent sends, newest first. */
   'sends:list': { input: z.undefined(), output: z.array(sendSummarySchema) },
   /** Pause after the email going out now. */
@@ -972,6 +1040,8 @@ export type RecipientProblemInfo = z.infer<typeof recipientProblemSchema>;
 export type ListCheck = z.infer<typeof listCheckSchema>;
 export type CheckListInput = z.infer<typeof checkListInputSchema>;
 export type SendSummary = z.infer<typeof sendSummarySchema>;
+export type SendReview = z.infer<typeof sendReviewSchema>;
+export type ReviewEmail = z.infer<typeof reviewEmailSchema>;
 export type LocalDateTimeInfo = z.infer<typeof localDateTimeSchema>;
 export type ScheduleChoice = z.infer<typeof scheduleChoiceSchema>;
 export type ScheduleOptions = z.infer<typeof scheduleOptionsSchema>;
@@ -1048,6 +1118,10 @@ export interface PostloomApi {
     cancelSchedule: Call<'sends:cancelSchedule'>;
     setCarryOn: Call<'sends:setCarryOn'>;
     heldBecause: Call<'sends:heldBecause'>;
+    review: Call<'sends:review'>;
+    reviewEmail: Call<'sends:reviewEmail'>;
+    reviewTest: Call<'sends:reviewTest'>;
+    approve: Call<'sends:approve'>;
     get: Call<'sends:get'>;
     list: Call<'sends:list'>;
     pause: Call<'sends:pause'>;

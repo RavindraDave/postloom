@@ -670,6 +670,49 @@ export function useSendAction(action: SendAction) {
   });
 }
 
+/** A send an AI app prepared, as it would go out now. Worked out afresh each time it is opened. */
+export function useSendReview(id: string) {
+  return useQuery({
+    queryKey: ['sends', id, 'review'] as const,
+    queryFn: () => unwrap(window.postloom.sends.review({ id })),
+    gcTime: 0,
+    staleTime: Infinity,
+    retry: false,
+  });
+}
+
+export function useReviewEmail(row: { id: string; fingerprint: string; rowNo: number }) {
+  return useQuery({
+    queryKey: ['sends', row.id, 'reviewEmail', row.fingerprint, row.rowNo] as const,
+    queryFn: () => unwrap(window.postloom.sends.reviewEmail(row)),
+    gcTime: 0,
+    staleTime: Infinity,
+    retry: false,
+  });
+}
+
+export function useReviewTest() {
+  return useMutation({
+    mutationFn: (row: { id: string; fingerprint: string; rowNo: number }) =>
+      unwrap(window.postloom.sends.reviewTest(row)),
+  });
+}
+
+/** Approves exactly what was shown. If it changed meanwhile, the review is worked out again. */
+export function useApproveSend() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (shown: { id: string; fingerprint: string }) =>
+      unwrap(window.postloom.sends.approve(shown)),
+    onSuccess: (send: SendSummary) => {
+      client.setQueryData(sendKey(send.id), send);
+      void client.invalidateQueries({ queryKey: ['sends'], exact: true });
+    },
+    onError: (_error, { id }) =>
+      client.invalidateQueries({ queryKey: ['sends', id, 'review'], exact: true }),
+  });
+}
+
 export function useResolveUncertain() {
   const client = useQueryClient();
   return useMutation({

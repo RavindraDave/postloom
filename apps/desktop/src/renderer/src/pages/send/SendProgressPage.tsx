@@ -31,7 +31,7 @@ import {
 } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useParams } from 'react-router';
+import { Link, Navigate, useParams } from 'react-router';
 import { errorKey } from '../../api/ipc';
 import {
   useExportReport,
@@ -85,6 +85,8 @@ export function SendProgressPage() {
     );
   }
   if (!send.data) return <Loader size="sm" />;
+  // Prepared by an AI app and not approved yet: that comes first.
+  if (send.data.status === 'draft') return <Navigate to={`/review/${id}`} replace />;
   return <SendProgress send={send.data} />;
 }
 

@@ -10,6 +10,7 @@ import { HelpPage } from './pages/HelpPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { HomePage } from './pages/HomePage';
 import { SendPage } from './pages/send/SendPage';
+import { ReviewPage } from './pages/send/ReviewPage';
 import { SendProgressPage } from './pages/send/SendProgressPage';
 import { SendersPage } from './pages/SendersPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -67,6 +68,7 @@ export function AppRoutes() {
         <Route index element={<HomePage />} />
         <Route path="send" element={<SendPage />} />
         <Route path="send/:id" element={<SendProgressPage />} />
+        <Route path="review/:id" element={<ReviewPage />} />
         <Route path="templates" element={<TemplatesPage />} />
         <Route path="templates/:id" element={<TemplateEditorPage />} />
         <Route path="senders" element={<SendersPage />} />

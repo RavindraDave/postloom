@@ -107,7 +107,9 @@ test('the preload exposes only the typed Postloom API', async ({ page }) => {
     // The list is added to as text and read a page at a time, never as a file.
     doNotEmail: ['add', 'list', 'remove'],
     // Scheduling takes a date and time and a send's id, nothing else: no path, no free text.
+    // Approving a prepared send takes its id and the fingerprint shown, never its content.
     sends: [
+      'approve',
       'cancelSchedule',
       'changeTime',
       'exportReport',
@@ -121,6 +123,9 @@ test('the preload exposes only the typed Postloom API', async ({ page }) => {
       'resolveUncertain',
       'resume',
       'retryFailed',
+      'review',
+      'reviewEmail',
+      'reviewTest',
       'schedule',
       'scheduleOptions',
       'setCarryOn',

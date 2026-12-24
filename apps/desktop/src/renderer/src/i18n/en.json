@@ -1257,7 +1257,7 @@
     "failed": "Couldn't send",
     "status": "Status",
     "statuses": {
-      "draft": "Not started",
+      "draft": "Waiting for you",
       "ready": "Starting",
       "sending": "Sending",
       "paused": "Paused",
@@ -1350,6 +1350,31 @@
       "useSignIn": "← Sign in with Microsoft instead",
       "signedInWith": "Signed in with Microsoft"
     }
+  },
+  "review": {
+    "homeTitle": "Waiting for you to check",
+    "homeCard": "{{by}} prepared a send",
+    "open": "Check it",
+    "title": "Check this send",
+    "intro": "{{by}} prepared this send. Nothing goes out unless you approve it.",
+    "note": "Note from {{by}}",
+    "whatTitle": "What will be sent",
+    "summary_one": "{{count}} email will be sent from {{sender}}.",
+    "summary_other": "{{count}} emails will be sent from {{sender}}.",
+    "template": "Template",
+    "from": "From",
+    "replyTo": "Replies go to",
+    "account": "Email Account",
+    "list": "List",
+    "expires": "If you don't approve it by {{when}}, it ends unsent.",
+    "links": "Links in this email",
+    "linksHelp": "Where each link really goes.",
+    "noLinks": "None",
+    "fileUnusable": "can't be attached, so this email would fail",
+    "test": "Send this email to me",
+    "approve_one": "Send {{count}} email",
+    "approve_other": "Send {{count}} emails",
+    "decline": "Don't send"
   },
   "schedule": {
     "date": "Date",

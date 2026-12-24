@@ -1,15 +1,4 @@
-import {
-  Alert,
-  Button,
-  Checkbox,
-  Group,
-  Loader,
-  Paper,
-  Stack,
-  Text,
-  Title,
-  VisuallyHidden,
-} from '@mantine/core';
+import { Alert, Button, Checkbox, Group, Loader, Paper, Stack, Text, Title } from '@mantine/core';
 import type { LocalDateTimeInfo, SenderInfo } from '@postloom/contracts';
 import { daysToSend } from '@postloom/core';
 import {
@@ -18,8 +7,9 @@ import {
   IconInfoCircle,
   IconSend,
 } from '@tabler/icons-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { LastChance, LastChanceAnnouncer, useLastChance } from '../../components/LastChance';
 import { SignInStartOffer } from '../../components/SignInStart';
 import { useNavigate } from 'react-router';
 import { errorKey } from '../../api/ipc';
@@ -33,9 +23,6 @@ import {
   type CheckListInput,
 } from '../../api/queries';
 import { useTimeIsUsable, WhenPicker } from '../../components/WhenPicker';
-
-/** "Always ask me before sending": the seconds to change your mind after pressing Send. */
-export const LAST_CHANCE_SECONDS = 10;
 
 interface ConfirmStepProps {
   check: CheckListInput;
@@ -53,8 +40,6 @@ export function ConfirmStep({ check, senderId, senders }: ConfirmStepProps) {
   const sender = senders.find((option) => option.id === senderId);
   const account = accounts.data?.find((option) => option.id === sender?.emailAccountId);
   const preferences = usePreferences();
-  // Seconds left before sending starts, or null when not counting down.
-  const [countdown, setCountdown] = useState<number | null>(null);
   // "Send later": the time picker is open. Nothing is scheduled until its own button is pressed.
   const [later, setLater] = useState(false);
   const [picked, setPicked] = useState<LocalDateTimeInfo | null>(null);
@@ -80,22 +65,8 @@ export function ConfirmStep({ check, senderId, senders }: ConfirmStepProps) {
   /** On a day of its own, more people than this account may email in a day. */
   const overADay = result.data !== undefined && count > perDay;
 
-  useEffect(() => {
-    if (countdown === null) return;
-    const timer = setTimeout(() => {
-      if (countdown > 1) {
-        setCountdown(countdown - 1);
-        return;
-      }
-      setCountdown(null);
-      startSending();
-    }, 1000);
-    return () => {
-      clearTimeout(timer);
-    };
-    // Only the countdown drives this; startSending is the same each time for this screen.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [countdown]);
+  // "Always ask me before sending": a few seconds to change your mind.
+  const lastChance = useLastChance(startSending);
 
   if (!result.data || !sender) return <Loader size="sm" />;
   const minutes = Math.max(1, Math.ceil((count * sender.effective.delayMs.value) / 60_000));
@@ -174,12 +145,7 @@ export function ConfirmStep({ check, senderId, senders }: ConfirmStepProps) {
             {t(errorKey(start.error ?? schedule.error))}
           </Alert>
         )}
-        {/* Read out once when the wait starts, not every second. */}
-        <VisuallyHidden role="status" aria-live="polite">
-          {countdown === null
-            ? ''
-            : t('send.confirm.countdownAnnounce', { count: LAST_CHANCE_SECONDS })}
-        </VisuallyHidden>
+        <LastChanceAnnouncer left={lastChance.left} />
         {later ? (
           <Group>
             <Button
@@ -207,7 +173,7 @@ export function ConfirmStep({ check, senderId, senders }: ConfirmStepProps) {
               {t('send.confirm.notLater')}
             </Button>
           </Group>
-        ) : countdown === null ? (
+        ) : lastChance.left === null ? (
           <Group>
             <Button
               size="md"
@@ -215,7 +181,7 @@ export function ConfirmStep({ check, senderId, senders }: ConfirmStepProps) {
               loading={start.isPending}
               disabled={!preferences.data}
               onClick={() => {
-                if (preferences.data?.confirmBeforeSend) setCountdown(LAST_CHANCE_SECONDS);
+                if (preferences.data?.confirmBeforeSend) lastChance.start();
                 else startSending();
               }}
             >
@@ -235,21 +201,7 @@ export function ConfirmStep({ check, senderId, senders }: ConfirmStepProps) {
             </Button>
           </Group>
         ) : (
-          <Group>
-            <Text fw={600} aria-hidden>
-              {t('send.confirm.countdown', { count: countdown })}
-            </Text>
-            <Button
-              variant="default"
-              // The Send button has gone: keep the keyboard on the way to call it off.
-              ref={(button) => button?.focus()}
-              onClick={() => {
-                setCountdown(null);
-              }}
-            >
-              {t('send.confirm.cancel')}
-            </Button>
-          </Group>
+          <LastChance left={lastChance.left} onCancel={lastChance.cancel} />
         )}
       </Stack>
     </Paper>

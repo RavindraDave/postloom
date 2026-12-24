@@ -6,6 +6,7 @@ import {
   toInstant,
   toLocalDateTime,
   toLocalTime,
+  type EmailAccount,
   type LocalDateTime,
 } from '@postloom/core';
 import { MAX_PEOPLE_FOUND, type SendSummary } from '@postloom/contracts';
@@ -16,8 +17,16 @@ import {
   signatureFromStored,
   writeDocumentToMjml,
 } from '@postloom/editor';
-import { compileMjml } from '@postloom/email';
-import { BuildError, checkAttachments, type Progress, type SendJob } from '@postloom/sending';
+import { compileMjml, linksIn, type OutgoingEmail } from '@postloom/email';
+import {
+  BuildError,
+  checkAttachments,
+  createMessageBuilder,
+  utcDay,
+  type Progress,
+  type SendJob,
+} from '@postloom/sending';
+import { basename, dirname } from 'node:path';
 import { loadSmtpConfig, type AccountDeps } from './accounts';
 import { accountDailyLimit } from './limits';
 import { inlineImagesFor, senderBrand } from './brand';
@@ -26,6 +35,7 @@ import { readDocument, unsubscribeAddress } from './documents';
 import type { IpcHandlers } from './ipc-router';
 import { appSendingDefaults } from './preferences';
 import type { ListService } from './recipients';
+import { TEST_SUBJECT_PREFIX } from './template-test';
 import { buildReport, refusedAddresses } from './report';
 import { createScheduler, type ScheduledStart } from './scheduler';
 import { fingerprintOf, PREPARED_DAYS, type EmailsToSend } from './prepared-sends';
@@ -38,6 +48,8 @@ export interface SendServiceDeps extends Pick<
   repos: Repositories;
   lists: ListService;
   createRunner: (events: RunnerEvents) => SendRunner;
+  /** Sends one email now, counted and limited as a test. */
+  sendTestEmail: (account: EmailAccount, email: OutgoingEmail) => Promise<void>;
   /** Shows a notification from the computer (e.g. "Sending finished"). */
   notify?: (title: string, body: string) => void;
   /** Asks where to save a report and saves it; the file name, or null if cancelled. */
@@ -110,6 +122,10 @@ type SendHandlers = Pick<
   | 'sends:cancelSchedule'
   | 'sends:setCarryOn'
   | 'sends:heldBecause'
+  | 'sends:review'
+  | 'sends:reviewEmail'
+  | 'sends:reviewTest'
+  | 'sends:approve'
 >;
 
 /** How long a computer that asked to shut down has to do so, before scheduled sends start again. */
@@ -268,6 +284,7 @@ export function createSendService(deps: SendServiceDeps) {
       scheduledFor: send.scheduledFor,
       scheduledZone: send.scheduledZone,
       carryOn: send.settings.carryOn === true,
+      preparedBy: send.prepared?.by ?? null,
     };
   };
   const summaryOf = async (id: string) => summary(await repos.sends.get(id));
@@ -314,6 +331,15 @@ export function createSendService(deps: SendServiceDeps) {
       smtp: await loadSmtpConfig(await repos.accounts.get(send.emailAccountId), deps),
     };
   };
+
+  const buildFor = (emails: EmailsToSend) =>
+    createMessageBuilder({
+      template: emails.template,
+      from: emails.from,
+      replyTo: emails.replyTo,
+      unsubscribeTo: emails.unsubscribeTo,
+      inlineImages: emails.inlineImages,
+    });
 
   const fingerprint = async (send: SendRecord, emails: EmailsToSend) =>
     fingerprintOf({
@@ -643,6 +669,77 @@ export function createSendService(deps: SendServiceDeps) {
 
     'sends:heldBecause': ({ id }) => schedules.heldBecause(id),
 
+    'sends:review': async ({ id }) => {
+      const { send, emails, fingerprint: shown } = await prepared.review(id);
+      const account = await repos.accounts.get(send.emailAccountId);
+      const people = await repos.sends.recipients(id);
+      const leftOut = { skipped: 0, disabled: 0, doNotEmail: 0, duplicate: 0 };
+      for (const { status, errorCode } of people) {
+        if (status === 'skipped') leftOut[(errorCode ?? 'skipped') as keyof typeof leftOut] += 1;
+      }
+      const usedToday = await repos.usage.sentOn(account.id, utcDay(new Date(clock.now())));
+      return {
+        id,
+        preparedBy: send.prepared?.by ?? '',
+        note: send.prepared?.note ?? '',
+        expiresAt: new Date(
+          Date.parse(send.createdAt) + PREPARED_DAYS * 24 * 60 * 60_000,
+        ).toISOString(),
+        fingerprint: shown,
+        templateName: emails.template.fallbackSubject,
+        senderName: await nameOf(() => repos.senders.get(send.senderProfileId)),
+        from: emails.from,
+        replyTo: emails.replyTo ?? null,
+        accountName: account.name,
+        accountAddress: account.address,
+        fileName: send.sourceFileName,
+        toSendRows: people.flatMap((one) => (one.status === 'pending' ? [one.rowNo] : [])),
+        leftOut,
+        remainingToday: Math.max(0, emails.dailyLimit - usedToday),
+        delayMs: emails.delayMs,
+      };
+    },
+
+    'sends:reviewEmail': async (row) => {
+      const { person, email } = await prepared.emailFor(row);
+      return {
+        rowNo: person.rowNo,
+        to: person.to,
+        cc: person.cc,
+        bcc: person.bcc,
+        subject: email.subject,
+        // The screen shows pictures from the app's own store; the email carries them inside.
+        html: email.html.replace(/cid:([\w-]+)@postloom/g, 'app://postloom/assets/$1'),
+        links: linksIn(email.html),
+        attachments: await Promise.all(
+          person.attachments.map(async (path) => ({
+            name: basename(path),
+            folder: dirname(path),
+            usable: await checkAttachments([path]).then(
+              () => true,
+              () => false,
+            ),
+          })),
+        ),
+      };
+    },
+
+    'sends:reviewTest': async (row) => {
+      const { send, person, emails } = await prepared.emailFor(row);
+      const account = await repos.accounts.get(send.emailAccountId);
+      const email = await buildFor(emails)(person);
+      await deps.sendTestEmail(account, {
+        ...email,
+        to: [account.address],
+        cc: [],
+        bcc: [],
+        subject: `${TEST_SUBJECT_PREFIX}${email.subject}`,
+      });
+      return { sentTo: account.address };
+    },
+
+    'sends:approve': ({ id, fingerprint: shown }) => prepared.approve(id, shown),
+
     'sends:get': ({ id }) => summaryOf(id),
 
     'sends:list': async () => {
@@ -764,6 +861,9 @@ export function createSendService(deps: SendServiceDeps) {
    * only ever be given `create` and `withdraw`; `review` and `approve` are for
    * a person in Postloom's own window.
    */
+  /** The send being reviewed: the emails shown are the very ones the fingerprint stands for. */
+  let reviewing: { send: SendRecord; emails: EmailsToSend; fingerprint: string } | null = null;
+
   const prepared = {
     /** Stores a checked send that waits for approval. Nothing goes out. */
     async create(
@@ -779,7 +879,20 @@ export function createSendService(deps: SendServiceDeps) {
       const send = await repos.sends.get(id);
       if (send.status !== 'draft') throw fail('errors.preparedNotWaiting');
       const emails = await prepareEmails(send);
-      return { send, emails, fingerprint: await fingerprint(send, emails) };
+      reviewing = { send, emails, fingerprint: await fingerprint(send, emails) };
+      return reviewing;
+    },
+    /** One person's email in the send being reviewed. Attached files are left out: they can be big. */
+    async emailFor(row: { id: string; fingerprint: string; rowNo: number }) {
+      const current = reviewing;
+      if (current?.send.id !== row.id || current.fingerprint !== row.fingerprint) {
+        throw fail('errors.preparedChanged');
+      }
+      const people = await repos.sends.recipients(row.id, 'pending');
+      const person = people.find((one) => one.rowNo === row.rowNo);
+      if (!person) throw fail('errors.notFound');
+      const email = await buildFor(current.emails)({ ...person, attachments: [] });
+      return { ...current, person, email };
     },
     /** Starts it, if it is still exactly what the person was shown. */
     async approve(id: string, shown: string): Promise<SendSummary> {

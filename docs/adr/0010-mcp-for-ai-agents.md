@@ -1,6 +1,6 @@
 # ADR 0010: Letting AI apps help prepare a send (MCP), never send one
 
-- **Status:** Accepted; being built (slice 1: the approval check is in, its screen is next)
+- **Status:** Accepted; being built (slice 1 done: the approval check and its screen; scheduling a prepared send from there is left for later)
 - **Date:** 2026-12-22
 - **Deciders:** Ravindra Dave
 
