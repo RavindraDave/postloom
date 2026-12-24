@@ -24,6 +24,7 @@ import {
   type FileSystem,
 } from './attachment-files';
 import { readDocument } from './documents';
+import { followUpList } from './follow-up';
 import { inProcessReader, type FileReader } from './file-reader';
 import { accountDailyLimit } from './limits';
 import type { IpcHandlers } from './ipc-router';
@@ -56,6 +57,8 @@ interface PickedList {
   sha256: string;
   /** The spreadsheet's folder: relative attachment paths start here. */
   folder: string | null;
+  /** Made from an earlier send, not from a file. */
+  followUp?: true;
   sheets: Map<string, RecipientTable>;
 }
 
@@ -100,6 +103,7 @@ type RecipientHandlers = Pick<
   | 'recipients:saved'
   | 'recipients:save'
   | 'recipients:openSaved'
+  | 'recipients:openFollowUp'
   | 'recipients:forgetSaved'
   | 'recipients:inspect'
   | 'recipients:check'
@@ -184,7 +188,8 @@ export function createListService({
       skipRows: new Set(input.skipRows),
       sendDuplicatesOnce: input.sendDuplicatesOnce,
     });
-    await repos.settings.set(MAPPING_KEY, input.mapping);
+    // A follow-up's columns are its own: the next spreadsheet still gets the usual ones.
+    if (!lists.get(input.token)?.followUp) await repos.settings.set(MAPPING_KEY, input.mapping);
     await repos.settings.set(fieldMapKey(input.templateId), input.fieldMap);
 
     // Attachments: every file must be there, not a key or password file, and
@@ -258,6 +263,21 @@ export function createListService({
     return { fileName: list.fileName, sha256: list.sha256 };
   };
 
+  const remember = (list: PickedList) => {
+    const token = randomUUID();
+    lists.set(token, list);
+    // Keep only the last few lists: a big spreadsheet takes real memory.
+    for (const old of [...lists.keys()].slice(0, -KEPT_LISTS)) {
+      lists.delete(old);
+      shown.delete(old);
+    }
+    return {
+      token,
+      fileName: list.fileName.slice(0, 200),
+      sheets: [...list.sheets].map(([name, table]) => ({ name, rowCount: table.rows.length })),
+    };
+  };
+
   /** Reads a spreadsheet and keeps it, handing back only what the screen needs. */
   const keep = async (picked: SpreadsheetFile) => {
     const sheets = (await reader.sheets(picked.bytes, picked.name))
@@ -266,24 +286,13 @@ export function createListService({
     if (sheets.length === 0) {
       throw new AppError({ code: 'VALIDATION_FAILED', messageKey: 'errors.spreadsheetEmpty' });
     }
-    const token = randomUUID();
-    lists.set(token, {
+    return remember({
       fileName: picked.name,
       path: picked.path ?? null,
       sha256: createHash('sha256').update(picked.bytes).digest('hex'),
       folder: picked.folder ?? null,
       sheets: new Map(sheets.map((sheet) => [sheet.name, sheet.table])),
     });
-    // Keep only the last few lists: a big spreadsheet takes real memory.
-    for (const old of [...lists.keys()].slice(0, -KEPT_LISTS)) {
-      lists.delete(old);
-      shown.delete(old);
-    }
-    return {
-      token,
-      fileName: picked.name.slice(0, 200),
-      sheets: sheets.map((sheet) => ({ name: sheet.name, rowCount: sheet.table.rows.length })),
-    };
   };
 
   const savedLists = () => repos.settings.get<SavedList[]>(SAVED_LISTS_KEY, []);
@@ -337,6 +346,36 @@ export function createListService({
       }
       const { mapping, changed } = reopenMapping(saved.mapping, saved.columns, table.headers);
       return { list, name: saved.name, sheet: saved.sheet, mapping, columnsChanged: changed };
+    },
+
+    'recipients:openFollowUp': async ({ id }) => {
+      const send = await repos.sends.get(id);
+      // Part-way through, some people would be missing from it.
+      if (send.status !== 'finished' && send.status !== 'stopped') {
+        throw new AppError({ code: 'VALIDATION_FAILED', messageKey: 'errors.followUpNotDone' });
+      }
+      const { table, mapping, people } = followUpList(send, await repos.sends.recipients(id));
+      const sheet = 'followUp';
+      const list = remember({
+        fileName: send.sourceFileName,
+        path: null,
+        sha256: send.sourceFileSha256,
+        folder: null,
+        followUp: true,
+        sheets: new Map([[sheet, table]]),
+      });
+      return {
+        list,
+        sheet,
+        mapping,
+        templateName: await repos.templates.get(send.templateId).then(
+          (template) => template.name,
+          () => '',
+        ),
+        senderId: send.senderProfileId,
+        sentAt: send.startedAt ?? send.createdAt,
+        people,
+      };
     },
 
     'recipients:forgetSaved': async ({ id }) => {

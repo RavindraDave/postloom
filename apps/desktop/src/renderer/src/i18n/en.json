@@ -226,7 +226,9 @@
     "signInOtherAddress": "You signed in with a different address. Sign in as the address this account uses, or add it as a new account.",
     "accountSignedInDetails": "This account is signed in with Google or Microsoft, so its address and server can't be changed here. Connect a new account instead.",
     "passwordNeededForNewServer": "Enter the password or key again to use a different server. A saved one is never sent to a new server.",
-    "limitNeedsConfirmation": "That is more than this provider's daily figure. Open Edit on the account and confirm the higher limit there."
+    "limitNeedsConfirmation": "That is more than this provider's daily figure. Open Edit on the account and confirm the higher limit there.",
+    "followUpNobody": "Nobody got this email, so there's nobody to follow up with.",
+    "followUpNotDone": "This send isn't finished yet. Wait until it's done, or stop it, then send a follow-up."
   },
   "common": {
     "loading": "Loading…",
@@ -1047,6 +1049,21 @@
       "carryOnHelpOver": "Postloom starts again at the same time each day until everyone has their email: about {{days}} days. Your computer must be on and awake, with Postloom running.",
       "carryOnHelp": "If this account reaches its daily limit, Postloom starts again at the same time the next day. Your computer must be on and awake, with Postloom running.",
       "carryOnOff": "Without this, the send pauses at the limit and waits for you to carry on."
+    },
+    "followUp": {
+      "pageTitle": "Send a follow-up",
+      "intro": "Write again to the people who got an earlier email. Nothing goes out until you send it.",
+      "title": "Who should get the follow-up?",
+      "first": "They got “{{template}}” on {{when}}.",
+      "replies": "Untick anyone who has replied. Postloom only sends email and can't see your replies, so check your inbox first.",
+      "chosen": "{{count}} of {{total}} will get the follow-up",
+      "all": "Tick everyone",
+      "none": "Untick everyone",
+      "search": "Find someone",
+      "notFound": "Nobody on this list matches.",
+      "more": "Show more ({{count}} left)",
+      "notes": "People whose email couldn't be sent, or may not have arrived, aren't listed. Details are as they were in the first send, and its attached files aren't sent again.",
+      "reading": "Finding who got the first email…"
     }
   },
   "progress": {
@@ -1148,7 +1165,8 @@
       "failed": "Couldn't send",
       "skipped": "Left out",
       "uncertain": "May or may not have been sent"
-    }
+    },
+    "followUp": "Send a follow-up"
   },
   "unsubscribe": {
     "title": "A way to stop these emails",

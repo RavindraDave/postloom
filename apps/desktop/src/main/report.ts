@@ -70,6 +70,12 @@ function addressesFor(person: SendRecipient, part: 'partly' | 'left'): string[] 
 /** The addresses the server refused when it took the email for others in the same row. */
 export const refusedAddresses = (person: SendRecipient) => addressesFor(person, 'partly');
 
+/** Everyone in a sent row whose email didn't go to them: refused, or on the "Do not email" list. */
+export const notReachedAddresses = (person: SendRecipient) => [
+  ...addressesFor(person, 'partly'),
+  ...addressesFor(person, 'left'),
+];
+
 function whyFor(person: SendRecipient): string {
   if (person.status !== 'sent') return reasonWords(person.errorCode);
   const refused = refusedAddresses(person);

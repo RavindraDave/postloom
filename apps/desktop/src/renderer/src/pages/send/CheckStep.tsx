@@ -42,7 +42,10 @@ interface CheckStepProps {
   senderId: string;
   template: TemplateDetail;
   senders: SenderInfo[];
+  /** Rows left out here, which can be put back. */
   skipRows: number[];
+  /** Rows taken out of a follow-up in the first step; only put back there. */
+  replied: number[];
   sendDuplicatesOnce: boolean;
   tested: boolean;
   onSkipRows: (rows: number[]) => void;
@@ -87,6 +90,7 @@ export function CheckStep({
   template,
   senders,
   skipRows,
+  replied,
   sendDuplicatesOnce,
   tested,
   onSkipRows,
@@ -96,7 +100,12 @@ export function CheckStep({
   onContinue,
 }: CheckStepProps) {
   const { t } = useTranslation();
-  const check = useCheckList({ ...choices, senderId, skipRows, sendDuplicatesOnce });
+  const check = useCheckList({
+    ...choices,
+    senderId,
+    skipRows: [...replied, ...skipRows],
+    sendDuplicatesOnce,
+  });
   const trust = useTrustFolders();
   const sender = senders.find((option) => option.id === senderId);
   const [allowWithoutTest, setAllowWithoutTest] = useState(false);

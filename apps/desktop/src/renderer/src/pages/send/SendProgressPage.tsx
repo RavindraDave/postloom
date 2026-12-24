@@ -22,6 +22,7 @@ import {
   IconArrowLeft,
   IconCircleCheck,
   IconDownload,
+  IconMailForward,
   IconPlayerPause,
   IconPlayerPlay,
   IconPlayerStop,
@@ -424,6 +425,18 @@ function Controls({ send }: { send: SendSummary }) {
             {t('progress.retryFailed', { count: send.counts.failed })}
           </Button>
         )}
+        {!send.running &&
+          (send.status === 'finished' || send.status === 'stopped') &&
+          send.counts.sent > 0 && (
+            <Button
+              component={Link}
+              to={`/send?followUp=${send.id}`}
+              variant="default"
+              leftSection={<IconMailForward size={16} />}
+            >
+              {t('progress.followUp')}
+            </Button>
+          )}
         {!send.running && (
           <Button
             variant="subtle"

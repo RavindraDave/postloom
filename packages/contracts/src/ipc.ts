@@ -732,6 +732,30 @@ export const ipcContract = {
       columnsChanged: z.boolean(),
     }),
   },
+  /**
+   * Everyone who got a send's email, as a list to write to again. The person
+   * takes out whoever has replied: Postloom only sends, and can't see replies.
+   */
+  'recipients:openFollowUp': {
+    input: byId,
+    output: z.object({
+      list: pickedListSchema,
+      sheet: z.string(),
+      mapping: columnMappingSchema,
+      templateName: z.string(),
+      senderId: idSchema,
+      sentAt: z.string(),
+      people: z.array(
+        z.object({
+          /** Every row with this address, so taking someone out takes all of them out. */
+          rows: z.array(z.number().int()).min(1),
+          to: z.string(),
+          /** A little from their row, to tell people apart. */
+          details: z.string(),
+        }),
+      ),
+    }),
+  },
   /** Forgets a saved list; the spreadsheet itself isn't touched. */
   'recipients:forgetSaved': { input: z.object({ id: z.uuid() }), output: ok },
   /** The sheet's columns, a sample of rows and the best guess at matching them. */
@@ -1006,6 +1030,7 @@ export interface PostloomApi {
     saved: Call<'recipients:saved'>;
     save: Call<'recipients:save'>;
     openSaved: Call<'recipients:openSaved'>;
+    openFollowUp: Call<'recipients:openFollowUp'>;
     forgetSaved: Call<'recipients:forgetSaved'>;
     inspect: Call<'recipients:inspect'>;
     check: Call<'recipients:check'>;

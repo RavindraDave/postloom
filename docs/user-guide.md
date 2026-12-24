@@ -500,6 +500,21 @@ can use that as well.
 and why. **Save a report** makes a spreadsheet (CSV) of everyone in the send,
 for your records.
 
+### Send a follow-up
+
+To write again to people who haven't answered, open the send in **History** and
+choose **Send a follow-up**. Everyone who got that email is listed and ticked.
+**Untick anyone who has replied:** Postloom only sends email and can't see your
+replies, so check your inbox first. Then pick a template, check it and send it,
+now or later, like any other send. Nothing goes out by itself.
+
+- Anyone the first email couldn't be sent to isn't listed.
+- Someone who was on the list twice is shown once: unticking them takes out both.
+- People on your "Do not email" list are left out as always.
+- Details such as names and amounts are as they were in the first send. If they
+  have changed, choose your spreadsheet again instead.
+- Files attached to the first email aren't sent again.
+
 ![History](images/history-light.png)
 
 ## 8. Settings, backups and new versions

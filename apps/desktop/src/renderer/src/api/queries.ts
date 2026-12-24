@@ -456,6 +456,17 @@ export function useOpenSavedList() {
   });
 }
 
+/** Everyone who got a send's email, read once: the choices made about them belong to this list. */
+export function useFollowUp(sendId: string) {
+  return useQuery({
+    queryKey: ['followUp', sendId],
+    queryFn: () => unwrap(window.postloom.recipients.openFollowUp({ id: sendId })),
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  });
+}
+
 export function useForgetSavedList() {
   const client = useQueryClient();
   return useMutation({
