@@ -205,6 +205,20 @@ export function mockApi(overrides: DeepPartial<PostloomApi> = {}): PostloomApi {
           columnsChanged: false,
         }),
       ),
+      openFollowUp: vi.fn(() =>
+        ok({
+          list: SAMPLE_LIST,
+          sheet: 'Sheet1',
+          mapping: { to: 'Email', cc: null, bcc: null, enabled: null, attachments: null },
+          templateName: 'Payment reminder',
+          senderId: 's1',
+          sentAt: '2026-09-25T09:00:00.000Z',
+          people: [
+            { to: 'asha@example.com', details: 'Asha · INV-1' },
+            { to: 'ben@example.com', details: 'Ben · INV-2' },
+          ],
+        }),
+      ),
       forgetSaved: vi.fn(() => ok({ ok: true as const })),
       inspect: vi.fn(() =>
         ok({

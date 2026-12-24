@@ -368,6 +368,8 @@ const pickedListSchema = z.object({
 const listChoicesSchema = listRefSchema.extend({
   mapping: columnMappingSchema,
   fieldMap: fieldMapSchema,
+  /** Addresses that get none of these emails, not even as a copy (people who replied). */
+  leaveOut: z.array(z.string().max(320)).max(100_000).optional(),
 });
 
 export const recipientProblemSchema = z.object({
@@ -732,6 +734,28 @@ export const ipcContract = {
       columnsChanged: z.boolean(),
     }),
   },
+  /**
+   * Everyone who got a send's email, as a list to write to again. The person
+   * takes out whoever has replied: Postloom only sends, and can't see replies.
+   */
+  'recipients:openFollowUp': {
+    input: byId,
+    output: z.object({
+      list: pickedListSchema,
+      sheet: z.string(),
+      mapping: columnMappingSchema,
+      templateName: z.string(),
+      senderId: idSchema,
+      sentAt: z.string(),
+      people: z.array(
+        z.object({
+          to: z.string(),
+          /** A little from their first row, to tell people apart. */
+          details: z.string(),
+        }),
+      ),
+    }),
+  },
   /** Forgets a saved list; the spreadsheet itself isn't touched. */
   'recipients:forgetSaved': { input: z.object({ id: z.uuid() }), output: ok },
   /** The sheet's columns, a sample of rows and the best guess at matching them. */
@@ -1006,6 +1030,7 @@ export interface PostloomApi {
     saved: Call<'recipients:saved'>;
     save: Call<'recipients:save'>;
     openSaved: Call<'recipients:openSaved'>;
+    openFollowUp: Call<'recipients:openFollowUp'>;
     forgetSaved: Call<'recipients:forgetSaved'>;
     inspect: Call<'recipients:inspect'>;
     check: Call<'recipients:check'>;

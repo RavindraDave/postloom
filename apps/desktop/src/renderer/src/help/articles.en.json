@@ -247,6 +247,13 @@
         ]
       },
       {
+        "heading": "Send a follow-up",
+        "body": [
+          "Open a finished send and choose Send a follow-up to write again to everyone who got that email. Untick anyone who has replied: Postloom only sends email and can't see your replies, so check your inbox first.",
+          "Then pick a template, check it and send it now or later. Nothing goes out by itself, and files attached to the first email aren't sent again."
+        ]
+      },
+      {
         "heading": "Reports",
         "body": [
           "Save a report makes a spreadsheet (CSV) of everyone in the send, for your records."

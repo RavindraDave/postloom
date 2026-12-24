@@ -421,6 +421,8 @@ export interface ListRef {
 export interface ListChoices extends ListRef {
   mapping: ColumnMappingInfo;
   fieldMap: FieldMapInfo;
+  /** Addresses that get none of these emails (people who replied). */
+  leaveOut?: string[];
 }
 
 /** Opens the computer's file picker for a spreadsheet; resolves to null when cancelled. */
@@ -453,6 +455,17 @@ export function useSaveList() {
 export function useOpenSavedList() {
   return useMutation({
     mutationFn: (input: { id: string }) => unwrap(window.postloom.recipients.openSaved(input)),
+  });
+}
+
+/** Everyone who got a send's email, read once: the choices made about them belong to this list. */
+export function useFollowUp(sendId: string) {
+  return useQuery({
+    queryKey: ['followUp', sendId],
+    queryFn: () => unwrap(window.postloom.recipients.openFollowUp({ id: sendId })),
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
   });
 }
 

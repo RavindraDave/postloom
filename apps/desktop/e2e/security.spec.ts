@@ -94,6 +94,7 @@ test('the preload exposes only the typed Postloom API', async ({ page }) => {
       'forgetFolder',
       'forgetSaved',
       'inspect',
+      'openFollowUp',
       'openSaved',
       'pick',
       'row',

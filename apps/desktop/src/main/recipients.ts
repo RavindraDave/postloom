@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { applyDoNotEmail, AppError, MAX_ATTACHMENT_BYTES } from '@postloom/core';
+import { applyDoNotEmail, AppError, MAX_ATTACHMENT_BYTES, normaliseEmail } from '@postloom/core';
 import { MAX_SAVED_LISTS } from '@postloom/contracts';
 import type { Repositories } from '@postloom/db';
 import { templateFields } from '@postloom/editor';
@@ -24,6 +24,7 @@ import {
   type FileSystem,
 } from './attachment-files';
 import { readDocument } from './documents';
+import { followUpList, withoutPeople, type Route } from './follow-up';
 import { inProcessReader, type FileReader } from './file-reader';
 import { accountDailyLimit } from './limits';
 import type { IpcHandlers } from './ipc-router';
@@ -56,6 +57,8 @@ interface PickedList {
   sha256: string;
   /** The spreadsheet's folder: relative attachment paths start here. */
   folder: string | null;
+  /** Made from an earlier send, not from a file: who each row goes to. */
+  routes?: Map<number, Route>;
   sheets: Map<string, RecipientTable>;
 }
 
@@ -81,6 +84,8 @@ export interface ListChoices {
   senderId: string;
   mapping: ColumnMapping;
   fieldMap: FieldMap;
+  /** Addresses that get none of the emails, not even as a copy. */
+  leaveOut?: string[] | undefined;
   skipRows: number[];
   sendDuplicatesOnce: boolean;
 }
@@ -100,6 +105,7 @@ type RecipientHandlers = Pick<
   | 'recipients:saved'
   | 'recipients:save'
   | 'recipients:openSaved'
+  | 'recipients:openFollowUp'
   | 'recipients:forgetSaved'
   | 'recipients:inspect'
   | 'recipients:check'
@@ -155,13 +161,35 @@ export function createListService({
     sheet: string;
     mapping: ColumnMapping;
     fieldMap: FieldMap;
-  }) => buildRecipients(sheetFor(input.token, input.sheet), input.mapping, input.fieldMap);
+  }) => {
+    const found = buildRecipients(
+      sheetFor(input.token, input.sheet),
+      input.mapping,
+      input.fieldMap,
+    );
+    const routes = lists.get(input.token)?.routes;
+    if (!routes) return found;
+    return found.map((person) => ({
+      ...person,
+      ...(routes.get(person.rowNo) ?? { to: [], cc: [], bcc: [] }),
+      invalidAddresses: [],
+    }));
+  };
+
+  const leaveOutOf = (input: { leaveOut?: string[] | undefined }) =>
+    new Set((input.leaveOut ?? []).map(normaliseEmail));
 
   /** Checks everyone with the given choices (and remembers the column choices). */
   const check = async (input: ListChoices) => {
     const sender = await repos.senders.get(input.senderId);
     const { defaultCc: cc, defaultBcc: bcc } = senderCopies(sender);
-    const recipients = recipientsFor(input).map((person) => withCopies(person, { cc, bcc }));
+    const leaveOut = leaveOutOf(input);
+    const skipRows = new Set(input.skipRows);
+    const recipients = recipientsFor(input).map((person) => {
+      const { recipient, out } = withoutPeople(withCopies(person, { cc, bcc }), leaveOut);
+      if (out) skipRows.add(person.rowNo);
+      return recipient;
+    });
     const account = await repos.accounts.get(sender.emailAccountId);
     const dailyLimit = (await accountDailyLimit(repos, account)).value;
     const remainingToday = Math.max(
@@ -181,10 +209,11 @@ export function createListService({
       doNotEmail,
       remainingToday,
       dailyLimit,
-      skipRows: new Set(input.skipRows),
+      skipRows,
       sendDuplicatesOnce: input.sendDuplicatesOnce,
     });
-    await repos.settings.set(MAPPING_KEY, input.mapping);
+    // A follow-up's columns are its own: the next spreadsheet still gets the usual ones.
+    if (!lists.get(input.token)?.routes) await repos.settings.set(MAPPING_KEY, input.mapping);
     await repos.settings.set(fieldMapKey(input.templateId), input.fieldMap);
 
     // Attachments: every file must be there, not a key or password file, and
@@ -243,6 +272,7 @@ export function createListService({
       ...result,
       problems,
       recipients,
+      copies: { cc, bcc },
       account,
       sender,
       dailyLimit,
@@ -258,6 +288,21 @@ export function createListService({
     return { fileName: list.fileName, sha256: list.sha256 };
   };
 
+  const remember = (list: PickedList) => {
+    const token = randomUUID();
+    lists.set(token, list);
+    // Keep only the last few lists: a big spreadsheet takes real memory.
+    for (const old of [...lists.keys()].slice(0, -KEPT_LISTS)) {
+      lists.delete(old);
+      shown.delete(old);
+    }
+    return {
+      token,
+      fileName: list.fileName.slice(0, 200),
+      sheets: [...list.sheets].map(([name, table]) => ({ name, rowCount: table.rows.length })),
+    };
+  };
+
   /** Reads a spreadsheet and keeps it, handing back only what the screen needs. */
   const keep = async (picked: SpreadsheetFile) => {
     const sheets = (await reader.sheets(picked.bytes, picked.name))
@@ -266,24 +311,13 @@ export function createListService({
     if (sheets.length === 0) {
       throw new AppError({ code: 'VALIDATION_FAILED', messageKey: 'errors.spreadsheetEmpty' });
     }
-    const token = randomUUID();
-    lists.set(token, {
+    return remember({
       fileName: picked.name,
       path: picked.path ?? null,
       sha256: createHash('sha256').update(picked.bytes).digest('hex'),
       folder: picked.folder ?? null,
       sheets: new Map(sheets.map((sheet) => [sheet.name, sheet.table])),
     });
-    // Keep only the last few lists: a big spreadsheet takes real memory.
-    for (const old of [...lists.keys()].slice(0, -KEPT_LISTS)) {
-      lists.delete(old);
-      shown.delete(old);
-    }
-    return {
-      token,
-      fileName: picked.name.slice(0, 200),
-      sheets: sheets.map((sheet) => ({ name: sheet.name, rowCount: sheet.table.rows.length })),
-    };
   };
 
   const savedLists = () => repos.settings.get<SavedList[]>(SAVED_LISTS_KEY, []);
@@ -339,6 +373,39 @@ export function createListService({
       return { list, name: saved.name, sheet: saved.sheet, mapping, columnsChanged: changed };
     },
 
+    'recipients:openFollowUp': async ({ id }) => {
+      const send = await repos.sends.get(id);
+      // Part-way through, some people would be missing from it.
+      if (send.status !== 'finished' && send.status !== 'stopped') {
+        throw new AppError({ code: 'VALIDATION_FAILED', messageKey: 'errors.followUpNotDone' });
+      }
+      const { table, mapping, routes, people } = followUpList(
+        send,
+        await repos.sends.recipients(id),
+      );
+      const sheet = 'followUp';
+      const list = remember({
+        fileName: send.sourceFileName,
+        path: null,
+        sha256: send.sourceFileSha256,
+        folder: null,
+        routes,
+        sheets: new Map([[sheet, table]]),
+      });
+      return {
+        list,
+        sheet,
+        mapping,
+        templateName: await repos.templates.get(send.templateId).then(
+          (template) => template.name,
+          () => '',
+        ),
+        senderId: send.senderProfileId,
+        sentAt: send.startedAt ?? send.createdAt,
+        people,
+      };
+    },
+
     'recipients:forgetSaved': async ({ id }) => {
       const all = await savedLists();
       await repos.settings.set(
@@ -377,9 +444,10 @@ export function createListService({
         throw new AppError({ code: 'NOT_FOUND', messageKey: 'errors.rowNotFound' });
       }
       const copies = senderId ? senderCopies(await repos.senders.get(senderId)) : null;
-      const recipient = copies
-        ? withCopies(found, { cc: copies.defaultCc, bcc: copies.defaultBcc })
-        : found;
+      const { recipient } = withoutPeople(
+        copies ? withCopies(found, { cc: copies.defaultCc, bcc: copies.defaultBcc }) : found,
+        leaveOutOf(input),
+      );
       const resolveFile = await resolverFor(input.token);
       // Shown as the email will go: without the addresses on the "Do not email" list.
       const listed = await repos.suppression.among([
