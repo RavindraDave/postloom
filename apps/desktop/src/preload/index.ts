@@ -39,6 +39,7 @@ const api: PostloomApi = {
     update: (input) => invoke('senders:update', input),
     delete: (input) => invoke('senders:delete', input),
     setBrand: (input) => invoke('senders:setBrand', input),
+    checkDomain: (input) => invoke('senders:checkDomain', input),
   },
   recipients: {
     pick: () => invoke('recipients:pick'),

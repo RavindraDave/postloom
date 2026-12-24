@@ -401,6 +401,7 @@ void app.whenReady().then(async () => {
     repos,
     vault,
     extraCa: testExtraCa(),
+    dnsServer: app.isPackaged ? undefined : process.env['POSTLOOM_TEST_DNS'],
     codec: {
       decode: (bytes) => {
         const image = nativeImage.createFromBuffer(Buffer.from(bytes));

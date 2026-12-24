@@ -7,6 +7,7 @@ import {
   type EmailAccount,
   type SenderProfile,
   normaliseEmail,
+  checkDomain,
 } from '@postloom/core';
 import type { EmailAccountInfo, SenderInfo } from '@postloom/contracts';
 import type { Repositories } from '@postloom/db';
@@ -28,6 +29,7 @@ import {
 } from './limits';
 import { appSendingDefaults } from './preferences';
 import type { IpcHandlers } from './ipc-router';
+import { withTextLookup } from './dns';
 import {
   signIn as browserSignIn,
   type OAuthClient,
@@ -49,6 +51,8 @@ export interface AccountDeps {
   /** Google and Microsoft sign-in; without it only passwords are offered. */
   tokens?: AccountTokens | undefined;
   oauth?: OAuthDeps | undefined;
+  /** Tests only: the DNS server to ask instead of the computer's own. */
+  dnsServer?: string | undefined;
 }
 
 type AccountHandlers = Pick<
@@ -69,6 +73,7 @@ type AccountHandlers = Pick<
   | 'senders:update'
   | 'senders:delete'
   | 'senders:setBrand'
+  | 'senders:checkDomain'
 >;
 
 export interface OAuthDeps {
@@ -178,6 +183,7 @@ export function createAccountHandlers({
   smtp = { verify: verifySmtpAccount, send: sendEmail },
   tokens,
   oauth,
+  dnsServer,
 }: AccountDeps): AccountHandlers {
   const senderCounts = async () => {
     const counts = new Map<string, number>();
@@ -524,6 +530,15 @@ export function createAccountHandlers({
     'senders:setBrand': async ({ id, brand }) => {
       await saveSenderBrand(repos, await repos.senders.get(id), brand);
       return senderInfo(id);
+    },
+
+    'senders:checkDomain': async ({ id }) => {
+      const { fromAddress, emailAccountId } = await repos.senders.get(id);
+      const { provider, host } = await repos.accounts.get(emailAccountId);
+      return withTextLookup(
+        (lookup) => checkDomain({ fromAddress, provider, host }, lookup),
+        dnsServer,
+      );
     },
 
     'senders:delete': async ({ id }) => {
