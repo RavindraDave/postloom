@@ -66,6 +66,7 @@ function reasonKey(errorCode: string | null): string {
     'attachmentBlocked',
     'attachmentTooBig',
     'attachmentMoved',
+    'attachmentChanged',
   ];
   if (known.includes(code)) return `progress.reasons.${code}`;
   return code ? 'progress.reasons.uncertain' : 'progress.reasons.other';
@@ -273,7 +274,9 @@ function Announcer({ send, total }: { send: SendSummary; total: number }) {
     : send.status === 'finished'
       ? t('progress.done', { count: counts.sent })
       : send.status === 'stopped'
-        ? t('progress.stopped', { count: counts.pending + counts.sending })
+        ? send.closedBecause
+          ? t(`review.closed.${send.closedBecause}`, { by: send.preparedBy })
+          : t('progress.stopped', { count: counts.pending + counts.sending })
         : send.status === 'paused'
           ? t(`progress.paused.${send.pauseReason ?? 'user'}`)
           : send.schedule
@@ -335,7 +338,9 @@ function Status({ send, total }: { send: SendSummary; total: number }) {
   if (send.status === 'stopped') {
     return (
       <Text fw={700} size="lg">
-        {t('progress.stopped', { count: left })}
+        {send.closedBecause
+          ? t(`review.closed.${send.closedBecause}`, { by: send.preparedBy })
+          : t('progress.stopped', { count: left })}
       </Text>
     );
   }
@@ -393,18 +398,22 @@ function Controls({ send }: { send: SendSummary }) {
           </Button>
         )}
         {/* A send that starts by itself has its own choices (ScheduledSend), not these. */}
-        {!send.running && send.status !== 'finished' && left > 0 && !send.schedule && (
-          <Button
-            leftSection={<IconPlayerPlay size={16} />}
-            loading={resume.isPending}
-            onClick={() => {
-              pause.reset();
-              resume.mutate(send.id);
-            }}
-          >
-            {t('progress.resume')}
-          </Button>
-        )}
+        {!send.running &&
+          send.status !== 'finished' &&
+          left > 0 &&
+          !send.schedule &&
+          !send.closedBecause && (
+            <Button
+              leftSection={<IconPlayerPlay size={16} />}
+              loading={resume.isPending}
+              onClick={() => {
+                pause.reset();
+                resume.mutate(send.id);
+              }}
+            >
+              {t('progress.resume')}
+            </Button>
+          )}
         {(send.running ||
           (send.status !== 'finished' && send.status !== 'stopped' && !send.schedule)) && (
           <Button

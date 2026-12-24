@@ -20,6 +20,8 @@ export interface SendJob {
   unsubscribeTo?: string | undefined;
   template: PreparedTemplate;
   inlineImages: InlineImage[];
+  /** For a send that needed approval: the SHA-256 of each file approved, by path. */
+  approvedFiles?: Record<string, string> | undefined;
   delayMs: number;
   dailyLimit: number;
 }
@@ -47,6 +49,7 @@ export async function runJob(job: SendJob, ports: JobPorts): Promise<Outcome> {
         replyTo: job.replyTo,
         unsubscribeTo: job.unsubscribeTo,
         inlineImages: job.inlineImages,
+        approvedFiles: job.approvedFiles,
       }),
       delayMs: job.delayMs,
       dailyLimit: job.dailyLimit,

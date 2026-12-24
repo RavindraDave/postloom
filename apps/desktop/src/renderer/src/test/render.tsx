@@ -109,6 +109,7 @@ export const sampleSend: SendSummary = {
   scheduledZone: null,
   carryOn: false,
   preparedBy: null,
+  closedBecause: null,
 };
 
 /** A send scheduled for 9:00 the next morning in Kolkata, not yet started. */

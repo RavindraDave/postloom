@@ -14,6 +14,7 @@ export const preparedSends: Migration = {
       'prepared_note',
       'approved_at',
       'approved_fingerprint',
+      'approved_files_json',
       'closed_because',
     ]) {
       await db.schema.alterTable('sends').addColumn(column, 'text').execute();

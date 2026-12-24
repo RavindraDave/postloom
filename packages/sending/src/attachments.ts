@@ -1,5 +1,6 @@
 import { isSensitivePath, MAX_ATTACHMENT_BYTES } from '@postloom/core';
 import type { FileAttachment } from '@postloom/email';
+import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, open, realpath, stat } from 'node:fs/promises';
 import { basename, join, parse, sep } from 'node:path';
@@ -14,6 +15,10 @@ export class BuildError extends Error {
     this.code = code;
   }
 }
+
+/** Stands for a file's exact content. */
+export const contentHash = (content: Uint8Array): string =>
+  createHash('sha256').update(content).digest('hex');
 
 /** Opening for reading only, and (except on Windows) never through a shortcut. */
 const READ_NO_SHORTCUT = constants.O_RDONLY | ((constants.O_NOFOLLOW as number | undefined) ?? 0);
@@ -65,7 +70,11 @@ export async function checkAttachments(paths: string[]): Promise<void> {
  * disappear in the meantime. The size and kind are taken from the open file
  * itself, so it can't be swapped between the check and the read.
  */
-export async function readAttachments(paths: string[]): Promise<FileAttachment[]> {
+export async function readAttachments(
+  paths: string[],
+  /** The SHA-256 of each file a person approved, by path: only that very content may go. */
+  approved?: Record<string, string>,
+): Promise<FileAttachment[]> {
   await checkAttachments(paths);
   const files: FileAttachment[] = [];
   let left = MAX_ATTACHMENT_BYTES;
@@ -86,6 +95,9 @@ export async function readAttachments(paths: string[]): Promise<FileAttachment[]
       const content = new Uint8Array(await file.readFile());
       left -= content.byteLength;
       if (left < 0) throw new BuildError('attachmentTooBig');
+      if (approved && contentHash(content) !== approved[path]) {
+        throw new BuildError('attachmentChanged');
+      }
       files.push({ filename: basename(path), content });
     } finally {
       await file.close();

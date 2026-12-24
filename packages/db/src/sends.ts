@@ -53,8 +53,11 @@ export interface PreparedInfo {
   /** The AI app's name when it prepared the send. */
   by: string;
   note: string;
-  /** The person's approval, and what exactly it was for; null while it waits. */
-  approval: { at: string; fingerprint: string } | null;
+  /**
+   * The person's approval, and what exactly it was for (`files`: each file's
+   * SHA-256, by path); null while it waits.
+   */
+  approval: { at: string; fingerprint: string; files: Record<string, string> } | null;
   closedBecause: PreparedClosed | null;
 }
 
@@ -186,7 +189,11 @@ function toSend(row: Selectable<SendsTable>): SendRecord {
             note: row.prepared_note ?? '',
             approval:
               row.approved_at !== null && row.approved_fingerprint !== null
-                ? { at: row.approved_at, fingerprint: row.approved_fingerprint }
+                ? {
+                    at: row.approved_at,
+                    fingerprint: row.approved_fingerprint,
+                    files: JSON.parse(row.approved_files_json ?? '{}') as Record<string, string>,
+                  }
                 : null,
             closedBecause: row.closed_because as PreparedClosed | null,
           },
@@ -281,6 +288,7 @@ export function createSendRepository(db: Kysely<Database>, now: () => string, ne
             prepared_note: input.prepared?.note ?? null,
             approved_at: null,
             approved_fingerprint: null,
+            approved_files_json: null,
             closed_because: null,
             created_at: at,
             started_at: null,
@@ -447,10 +455,18 @@ export function createSendRepository(db: Kysely<Database>, now: () => string, ne
     // ------------------------------------------------------ Prepared sends (ADR 0010)
 
     /** Records a person's approval of exactly this. True only while the send waits for one. */
-    async approve(id: Id, fingerprint: string): Promise<boolean> {
+    async approve(
+      id: Id,
+      { fingerprint, files }: { fingerprint: string; files: Record<string, string> },
+    ): Promise<boolean> {
       const result = await db
         .updateTable('sends')
-        .set({ status: 'ready', approved_at: now(), approved_fingerprint: fingerprint })
+        .set({
+          status: 'ready',
+          approved_at: now(),
+          approved_fingerprint: fingerprint,
+          approved_files_json: JSON.stringify(files),
+        })
         .where('id', '=', id)
         .where('status', '=', 'draft')
         .executeTakeFirst();
@@ -466,6 +482,7 @@ export function createSendRepository(db: Kysely<Database>, now: () => string, ne
           pause_reason: null,
           approved_at: null,
           approved_fingerprint: null,
+          approved_files_json: null,
           started_at: null,
           scheduled_for: null,
           missed_at: null,

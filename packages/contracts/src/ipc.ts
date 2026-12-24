@@ -570,6 +570,8 @@ export const sendSummarySchema = z.object({
   carryOn: z.boolean(),
   /** The AI app that prepared it, for a person to approve; null for a person's own sends. */
   preparedBy: z.string().nullable(),
+  /** Set when such a send ended without approval: it can never go out. */
+  closedBecause: z.enum(['declined', 'expired', 'withdrawn']).nullable(),
 });
 
 /** A send an AI app prepared, as the person is asked to approve it (ADR 0010 §6). */

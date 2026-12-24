@@ -1144,6 +1144,7 @@
       "attachmentMissing": "A file to attach had gone by the time it was sent.",
       "attachmentBlocked": "A file to attach was a private file (a key or password file).",
       "attachmentTooBig": "The attachments were too big for one email.",
+      "attachmentChanged": "A file to attach was changed after you approved the send, so it wasn't sent.",
       "attachmentMoved": "A file to attach was replaced by a shortcut to another file after you checked the send, so it wasn't sent."
     },
     "unfinishedTitle": "A send isn't finished",
@@ -1374,7 +1375,12 @@
     "test": "Send this email to me",
     "approve_one": "Send {{count}} email",
     "approve_other": "Send {{count}} emails",
-    "decline": "Don't send"
+    "decline": "Don't send",
+    "closed": {
+      "declined": "Not sent. You chose not to send it.",
+      "expired": "Not sent. Nobody approved it within 7 days.",
+      "withdrawn": "Not sent. {{by}} took it back."
+    }
   },
   "schedule": {
     "date": "Date",

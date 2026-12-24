@@ -131,6 +131,8 @@ export interface SendsTable {
   /** When a person approved it, and the fingerprint of exactly what they approved. */
   approved_at: string | null;
   approved_fingerprint: string | null;
+  /** The SHA-256 of each file they approved, by path. */
+  approved_files_json: string | null;
   /** Why it will never be sent: `declined`, `expired` or `withdrawn`. */
   closed_because: string | null;
 }

@@ -285,6 +285,7 @@ export function createSendService(deps: SendServiceDeps) {
       scheduledZone: send.scheduledZone,
       carryOn: send.settings.carryOn === true,
       preparedBy: send.prepared?.by ?? null,
+      closedBecause: send.prepared?.closedBecause ?? null,
     };
   };
   const summaryOf = async (id: string) => summary(await repos.sends.get(id));
@@ -328,6 +329,7 @@ export function createSendService(deps: SendServiceDeps) {
     await checkApproved(send, emails);
     return {
       ...emails,
+      approvedFiles: send.prepared?.approval?.files,
       smtp: await loadSmtpConfig(await repos.accounts.get(send.emailAccountId), deps),
     };
   };
@@ -352,14 +354,16 @@ export function createSendService(deps: SendServiceDeps) {
   /**
    * A send an AI app prepared goes out only as a person approved it (ADR
    * 0010 §6). Looked at each time it is about to start, until the first
-   * email has gone: any difference takes the approval back.
+   * email has gone: any difference takes the approval back. After that the
+   * files are still held to it, as each is read (`approvedFiles`).
    */
   const checkApproved = async (send: SendRecord, emails: EmailsToSend) => {
     if (!send.prepared) return;
     if (!send.prepared.approval) throw fail('errors.sendNeedsApproval');
     const { sent, failed, uncertain, sending } = await repos.sends.counts(send.id);
     if (sent + failed + uncertain + sending > 0) return;
-    if ((await fingerprint(send, emails)) === send.prepared.approval.fingerprint) return;
+    const now = await fingerprint(send, emails);
+    if (now.fingerprint === send.prepared.approval.fingerprint) return;
     await repos.sends.unapprove(send.id);
     throw fail('errors.preparedChanged');
   };
@@ -879,8 +883,9 @@ export function createSendService(deps: SendServiceDeps) {
       const send = await repos.sends.get(id);
       if (send.status !== 'draft') throw fail('errors.preparedNotWaiting');
       const emails = await prepareEmails(send);
-      reviewing = { send, emails, fingerprint: await fingerprint(send, emails) };
-      return reviewing;
+      const { fingerprint: shown, files } = await fingerprint(send, emails);
+      reviewing = { send, emails, fingerprint: shown };
+      return { ...reviewing, files };
     },
     /** One person's email in the send being reviewed. Attached files are left out: they can be big. */
     async emailFor(row: { id: string; fingerprint: string; rowNo: number }) {
@@ -899,7 +904,7 @@ export function createSendService(deps: SendServiceDeps) {
       const current = await prepared.review(id);
       if (current.fingerprint !== shown) throw fail('errors.preparedChanged');
       if (accountBusy(current.send.emailAccountId)) throw fail('errors.sendAccountBusy');
-      if (!(await repos.sends.approve(id, shown))) throw fail('errors.preparedNotWaiting');
+      if (!(await repos.sends.approve(id, current))) throw fail('errors.preparedNotWaiting');
       try {
         await begin(id);
       } catch (error) {

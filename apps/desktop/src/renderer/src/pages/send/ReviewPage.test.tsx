@@ -91,3 +91,22 @@ it('is where a prepared send opens, from Home and from History', async () => {
     '/review/send5',
   );
 });
+
+it('says a declined send won’t go out, and offers no way to carry on', async () => {
+  mockApi({
+    sends: {
+      get: vi.fn(() =>
+        ok({
+          ...sampleSend,
+          status: 'stopped' as const,
+          running: false,
+          preparedBy: 'Helper',
+          closedBecause: 'declined' as const,
+        }),
+      ),
+    },
+  });
+  show('/send/send5');
+  expect((await screen.findAllByText('Not sent. You chose not to send it.'))[0]).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Carry on sending' })).not.toBeInTheDocument();
+});

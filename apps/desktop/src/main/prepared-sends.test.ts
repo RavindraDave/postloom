@@ -19,20 +19,25 @@ let nowMs: number;
 let delivered: string[];
 let tests: OutgoingEmail[];
 let canSignIn: boolean;
+/** Runs as each email is delivered. */
+let onDelivered: () => void;
 
 beforeEach(async () => {
   opened = await openDatabase({ file: ':memory:' });
   repos = createRepositories(opened.db);
   folder = realpathSync(mkdtempSync(join(tmpdir(), 'postloom-prepared-')));
   writeFileSync(join(folder, 'one.pdf'), 'invoice one');
+  writeFileSync(join(folder, 'two.pdf'), 'invoice two');
   nowMs = Date.now();
   delivered = [];
   tests = [];
   canSignIn = true;
+  onDelivered = () => undefined;
   const vault = fakeVault();
   const mailer: Mailer = {
     send: (email) => {
       delivered.push(...email.to);
+      onDelivered();
       return Promise.resolve({ messageId: '<1@test>', accepted: [], rejected: [] });
     },
     close: () => undefined,
@@ -61,7 +66,7 @@ beforeEach(async () => {
           [
             'Email,First Name,Invoice No,Amount,Due Date,Attachment',
             'asha@example.com,Asha,INV-1,£120,1 Oct,one.pdf',
-            'ben@example.com,Ben,INV-2,£80,2 Oct,',
+            'ben@example.com,Ben,INV-2,£80,2 Oct,two.pdf',
           ].join('\n'),
         ),
         folder,
@@ -215,7 +220,7 @@ describe('a send an AI app prepared', () => {
       'a hidden copy': () => person({ bcc: 'hidden@example.com' }),
       'someone’s details': () => person({ data_json: picture }),
       'a file’s content': () => {
-        writeFileSync(join(folder, 'one.pdf'), 'invoice two');
+        writeFileSync(join(folder, 'one.pdf'), 'another invoice');
       },
       'a file that is gone': () => {
         rmSync(join(folder, 'one.pdf'));
@@ -251,7 +256,7 @@ describe('a send an AI app prepared', () => {
     const { id, sender } = await prepare();
     const { fingerprint } = await review(id);
     // Approved, but it didn't get to start (e.g. Postloom closed at that moment).
-    await repos.sends.approve(id, fingerprint);
+    await repos.sends.approve(id, { fingerprint, files: {} });
     await repos.senders.update(sender.id, { fromName: 'Someone Else' });
     await expect(services.handlers['sends:resume']({ id })).rejects.toMatchObject({
       messageKey: 'errors.preparedChanged',
@@ -362,5 +367,27 @@ describe('a send an AI app prepared', () => {
     await handlers['sends:approve'](row);
     await settled();
     expect(delivered).toHaveLength(2);
+  });
+
+  it('never attaches a file changed after the approval, even once emails have gone', async () => {
+    const { id } = await prepare();
+    const { fingerprint } = await review(id);
+    onDelivered = () => {
+      writeFileSync(join(folder, 'two.pdf'), 'not what was approved');
+    };
+    await services.sends.prepared.approve(id, fingerprint);
+    await settled();
+    expect(delivered).toEqual(['asha@example.com']);
+    expect(await services.handlers['sends:problems']({ id })).toMatchObject([
+      { rowNo: 3, status: 'failed', errorCode: 'attachmentChanged' },
+    ]);
+    // Trying again holds it to the approval too; the approved file can still go.
+    await services.handlers['sends:retryFailed']({ id });
+    await settled();
+    expect(delivered).toHaveLength(1);
+    writeFileSync(join(folder, 'two.pdf'), 'invoice two');
+    await services.handlers['sends:retryFailed']({ id });
+    await settled();
+    expect(delivered).toEqual(['asha@example.com', 'ben@example.com']);
   });
 });
