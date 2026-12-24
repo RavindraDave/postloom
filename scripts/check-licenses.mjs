@@ -33,18 +33,58 @@ const REVIEWED = new Map([
   ['duck', 'BSD-2-Clause'],
 ]);
 
-/** "MIT (http://…)" → "MIT"; "(MIT OR CC0-1.0)" → alternatives; AND needs all parts. */
+/**
+ * Reads an SPDX expression: OR needs one side, AND needs both and binds
+ * tighter, and brackets group. "MIT (http://…)" is read as "MIT". Anything
+ * that can't be read is refused.
+ */
 export function isAllowed(expression) {
-  const cleaned = expression
-    .replace(/\s*\(https?:[^)]*\)/g, '')
-    .replace(/^\((.*)\)$/, '$1')
-    .trim();
-  return cleaned.split(/\s+OR\s+/i).some((option) =>
-    option
-      .replace(/[()]/g, '')
-      .split(/\s+AND\s+/i)
-      .every((part) => ALLOWED.has(part.trim())),
-  );
+  const tokens = expression.replace(/\s*\(https?:[^)]*\)/g, '').match(/[()]|[^\s()]+/g) ?? [];
+  let at = 0;
+  const isWord = (word) => tokens[at]?.toUpperCase() === word;
+  const either = () => {
+    let ok = both();
+    while (isWord('OR')) {
+      at += 1;
+      // Always read the other side, so the position stays right.
+      ok = both() || ok;
+    }
+    return ok;
+  };
+  const both = () => {
+    let ok = one();
+    while (isWord('AND')) {
+      at += 1;
+      ok = one() && ok;
+    }
+    return ok;
+  };
+  const one = () => {
+    if (tokens[at] !== '(') {
+      at += 1;
+      return ALLOWED.has(tokens[at - 1]);
+    }
+    at += 1;
+    const ok = either();
+    if (tokens[at] !== ')') return false;
+    at += 1;
+    return ok;
+  };
+  return either() && at === tokens.length;
+}
+
+for (const [expression, expected] of [
+  ['MIT (http://example.com/licence)', true],
+  ['(MIT OR GPL-3.0-only)', true],
+  ['(MIT OR ISC) AND GPL-3.0-only', false],
+  ['MIT OR ISC AND GPL-3.0-only', true],
+  ['(MIT AND GPL-3.0-only) OR GPL-2.0-only', false],
+  ['(MIT', false],
+  ['Custom licence', false],
+]) {
+  if (isAllowed(expression) !== expected) {
+    throw new Error(`The licence check reads "${expression}" wrongly`);
+  }
 }
 
 const output = execFileSync('pnpm', ['licenses', 'list', '--json'], {

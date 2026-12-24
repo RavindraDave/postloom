@@ -347,6 +347,7 @@ export const recipientProblemSchema = z.object({
     'largeSend',
     'attachmentMissing',
     'attachmentBlocked',
+    'attachmentNetwork',
     'attachmentTooBig',
     'attachmentOutside',
   ]),
@@ -471,7 +472,12 @@ export const holdReasonsSchema = z.object({
     .array(
       z.object({
         rowNo: z.number().int(),
-        problem: z.enum(['attachmentMissing', 'attachmentBlocked', 'attachmentTooBig']),
+        problem: z.enum([
+          'attachmentMissing',
+          'attachmentBlocked',
+          'attachmentTooBig',
+          'attachmentMoved',
+        ]),
       }),
     )
     .max(25_000),
@@ -521,7 +527,8 @@ export const sendSummarySchema = z.object({
 export const sendProblemSchema = z.object({
   rowNo: z.number().int(),
   to: z.string(),
-  status: z.enum(['failed', 'uncertain', 'skipped']),
+  /** `sent`: the email went to others in the row, but was refused for these addresses. */
+  status: z.enum(['failed', 'uncertain', 'skipped', 'sent']),
   /** A short reason code, shown in plain words (e.g. `rejected:550`). */
   errorCode: z.string().nullable(),
   /** The row's addresses that could go on the "Do not email" list. */
@@ -761,13 +768,25 @@ export const ipcContract = {
         z.object({
           name: z.string(),
           size: z.number().int(),
-          problem: z.enum(['missing', 'blocked']).nullable(),
+          problem: z.enum(['missing', 'blocked', 'network']).nullable(),
+          /** The folder it's in, when the person hasn't approved that one yet. */
+          outsideFolder: z.string().nullable(),
         }),
       ),
     }),
   },
-  /** Trusts the folders the last check flagged, for attachments from now on. */
-  'recipients:approveFolders': { input: z.object({ token: z.uuid() }), output: ok },
+  /** Trusts the folders the person was shown; any other is ignored. */
+  'recipients:approveFolders': {
+    input: z.object({ token: z.uuid(), folders: z.array(z.string()) }),
+    output: ok,
+  },
+  /** The folders trusted for attachments so far. */
+  'recipients:trustedFolders': {
+    input: z.undefined(),
+    output: z.object({ folders: z.array(z.string()) }),
+  },
+  /** Stops trusting a folder: files in it are pointed out again. */
+  'recipients:forgetFolder': { input: z.object({ folder: z.string() }), output: ok },
   /** Saves a diagnostics file for support (no passwords, addresses or content). */
   'app:exportDiagnostics': {
     input: z.undefined(),
@@ -797,7 +816,14 @@ export const ipcContract = {
   /** Opens Postloom's data folder in the computer's file manager. */
   'data:openFolder': { input: z.undefined(), output: ok },
   /** Deletes finished and stopped sends from History. */
-  'data:clearHistory': { input: z.undefined(), output: z.object({ deleted: z.number().int() }) },
+  'data:clearHistory': {
+    input: z.undefined(),
+    output: z.object({
+      deleted: z.number().int(),
+      /** Backups that couldn't be changed, so the sends are still in them. */
+      copiesLeft: z.number().int(),
+    }),
+  },
   /** Opens the computer's file picker for an .html file; null if cancelled. */
   /** An HTML email or Word document to import, with its pictures already stored. */
   'templates:pickHtml': {
@@ -915,6 +941,8 @@ export interface PostloomApi {
     check: Call<'recipients:check'>;
     row: Call<'recipients:row'>;
     approveFolders: Call<'recipients:approveFolders'>;
+    trustedFolders: Call<'recipients:trustedFolders'>;
+    forgetFolder: Call<'recipients:forgetFolder'>;
   };
   sends: {
     start: Call<'sends:start'>;

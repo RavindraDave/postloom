@@ -29,4 +29,13 @@ describe('tableFromTabbedText', () => {
     expect(tableFromTabbedText(Array(9).fill('x').join('\t'))).toBeNull();
     expect(tableFromTabbedText(Array(101).fill('a\tb').join('\n'))).toBeNull();
   });
+
+  it('gives up at once on megabytes of lines', () => {
+    const started = performance.now();
+    expect(tableFromTabbedText(`a\tb${'\n'.repeat(300_000)}c`)).toBeNull();
+    expect(tableFromTabbedText('a\tb\n'.repeat(300_000))).toBeNull();
+    expect(performance.now() - started).toBeLessThan(2_000);
+    // Empty lines at the end still don't count.
+    expect(tableFromTabbedText('a\tb\n1\t2\n\n\n')?.content).toHaveLength(2);
+  });
 });

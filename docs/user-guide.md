@@ -96,6 +96,7 @@ more after each update. It only connects
 over an encrypted connection.
 
 Then Postloom asks for the name people see, and offers to send you a test email.
+Test emails count towards the account's daily limit.
 You can manage everything later in **Senders & accounts**.
 
 ## 3. Senders and brand looks
@@ -253,6 +254,11 @@ Excel shows them.
 - **Send?** (optional): rows that say no, false, 0 or x are left out.
 - **Attachment** (optional): files to attach, separated by `;`. Paths can
   start from the list's own folder, like `invoices/INV-1001.pdf`.
+  On Windows, a path to another computer (`\\server\share\…`) works only if
+  your list is on that same share. Otherwise, copy the files next to your list.
+  Files in other folders are pointed out when Postloom checks your list, and you
+  can choose to trust those folders. **Settings → Your data** lists the ones you
+  trust, and lets you take that back.
 
 ## 6. Send emails
 
@@ -490,11 +496,15 @@ In **Settings** you can:
 one at any time with **Back up now**.
 
 - **Restore** puts everything back as it was on that day. Postloom restarts to
-  do it, and keeps today's data aside, just in case.
+  do it, and keeps today's data aside, just in case. Emails already sent stay
+  sent: anyone who may have had one since the backup is marked "may or may not
+  have been sent", and Postloom asks before sending again. People added to "Do
+  not email" since then stay on it.
 - Passwords are never kept in backups. After restoring, or on a new
   computer, type them again in Senders & accounts.
-- You can choose how long finished sends stay in History, or clear it. Sends
-  that aren't finished are always kept.
+- You can choose how long finished sends stay in History, or clear it. They
+  are then deleted from your backups too. Sends that aren't finished are
+  always kept.
 
 **New versions.** Postloom looks at its download page once a day. When a new
 version is out, a note appears at the bottom left, and **Get it** opens the

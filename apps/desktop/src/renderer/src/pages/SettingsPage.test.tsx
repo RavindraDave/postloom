@@ -42,6 +42,17 @@ describe('SettingsPage', () => {
     expect(api.data.openFolder).toHaveBeenCalled();
   });
 
+  it('lists the trusted attachment folders, and can stop trusting one', async () => {
+    const api = mockApi({
+      recipients: { trustedFolders: () => ok({ folders: ['/home/asha/Invoices'] }) },
+    });
+    renderWithProviders(<SettingsPage />);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Stop trusting /home/asha/Invoices' }),
+    );
+    expect(api.recipients.forgetFolder).toHaveBeenCalledWith({ folder: '/home/asha/Invoices' });
+  });
+
   it('asks before restoring a backup, and warns about passwords', async () => {
     const api = mockApi();
     renderWithProviders(<SettingsPage />);

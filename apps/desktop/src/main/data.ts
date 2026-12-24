@@ -12,6 +12,8 @@ export interface DataStore {
   /** Restores a backup when Postloom next starts, then restarts it. */
   restoreOnRestart: (fileName: string) => void;
   openFolder: () => Promise<void>;
+  /** Deletes cleared sends from backups and older databases too; returns those it couldn't change. */
+  finishClearingHistory: (before: string | null, cleared: string[]) => string[];
 }
 
 export interface DataDeps {
@@ -43,11 +45,24 @@ const toEntry = (backup: ReturnType<DataStore['list']>[number]): BackupEntry => 
 export async function applyHistoryRetention(
   repos: Repositories,
   historyDays: number,
+  store: Pick<DataStore, 'finishClearingHistory'>,
   now: Date = new Date(),
 ): Promise<number> {
   if (historyDays <= 0) return 0;
   const before = new Date(now.getTime() - historyDays * DAY_MS).toISOString();
-  return repos.sends.deleteFinished(before);
+  return (await clearHistory(repos, store, before)).deleted;
+}
+
+/** Deletes finished and stopped sends everywhere: History, backups and older databases. */
+async function clearHistory(
+  repos: Repositories,
+  store: Pick<DataStore, 'finishClearingHistory'>,
+  before: string | null,
+): Promise<{ deleted: number; copiesLeft: number }> {
+  const deleted = await repos.sends.deleteFinished(before);
+  const failed = store.finishClearingHistory(before, deleted);
+  if (failed.length > 0) console.error('[data] History stays in these copies:', failed.join(', '));
+  return { deleted: deleted.length, copiesLeft: failed.length };
 }
 
 export function createDataHandlers({ repos, store, isSending }: DataDeps): DataHandlers {
@@ -83,6 +98,6 @@ export function createDataHandlers({ repos, store, isSending }: DataDeps): DataH
       return { ok: true as const };
     },
 
-    'data:clearHistory': async () => ({ deleted: await repos.sends.deleteFinished(null) }),
+    'data:clearHistory': () => clearHistory(repos, store, null),
   };
 }

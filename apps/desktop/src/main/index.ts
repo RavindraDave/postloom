@@ -18,7 +18,7 @@ import {
 } from 'electron';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { readFile, stat, writeFile } from 'node:fs/promises';
+import { readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
 import { join } from 'node:path';
 import { serveAppProtocol, registerAppScheme, type AssetReader } from './app-protocol';
@@ -29,6 +29,7 @@ import { MAX_SPREADSHEET_BYTES } from '@postloom/recipients';
 import { databaseLocation, openAppDatabase, restorePendingBackup } from './database';
 import { applyHistoryRetention } from './data';
 import { createBackground, type Background, type TrayModel } from './background';
+import { createFileReader } from './file-reader';
 import { createMainServices } from './handlers';
 import { registerIpcHandlers } from './ipc-router';
 import { loadPreferences } from './preferences';
@@ -73,7 +74,8 @@ const closingForReal = new WeakSet<BrowserWindow>();
 
 // Only one Postloom may run at a time: two instances sending from the same
 // database could send the same email twice.
-if (!app.requestSingleInstanceLock()) {
+const onlyCopy = app.requestSingleInstanceLock();
+if (!onlyCopy) {
   app.quit();
 }
 
@@ -322,6 +324,9 @@ function askAboutDamagedDatabase(
 }
 
 void app.whenReady().then(async () => {
+  // `app.quit()` before this point doesn't stop it running: a second copy must
+  // not touch the database, where the first may be in the middle of a send.
+  if (!onlyCopy) return;
   hardenSession(session.defaultSession);
   let readAsset: AssetReader | null = null;
   serveAppProtocol(join(import.meta.dirname, '../renderer'), () => readAsset);
@@ -405,6 +410,14 @@ void app.whenReady().then(async () => {
     pickImageFile,
     pickDocumentPath,
     pickSpreadsheetFile,
+    reader: createFileReader(
+      () =>
+        utilityProcess.fork(join(import.meta.dirname, 'reader.js'), [], {
+          serviceName: 'Postloom reading a file',
+        }),
+      // End-to-end tests don't wait a minute; never honoured when installed.
+      app.isPackaged ? undefined : Number(process.env['POSTLOOM_TEST_READ_TIMEOUT']) || undefined,
+    ),
     createSendRunner: (events, renewAccessToken) =>
       createProcessRunner(
         {
@@ -444,6 +457,7 @@ void app.whenReady().then(async () => {
       openFolder: async () => {
         await shell.openPath(app.getPath('userData'));
       },
+      finishClearingHistory: opened.finishClearingHistory,
     },
     notify,
     // Tests may set the time scheduled sends go by; never in a packaged build.
@@ -452,7 +466,7 @@ void app.whenReady().then(async () => {
   });
   // History older than the person's setting is removed at start-up.
   const preferences = await services.handlers['settings:get'](undefined);
-  await applyHistoryRetention(repos, preferences.historyDays);
+  await applyHistoryRetention(repos, preferences.historyDays, opened);
   watchSleep(services.sends);
   // Scheduled sends (ADR 0009): after a restore they all ask first; then look for what is due.
   if (restoredBackup) await services.sends.schedules.afterRestore();
@@ -644,8 +658,8 @@ async function pickSpreadsheetFile(): Promise<(PickedFile & { folder: string }) 
   return {
     name: basename(path),
     bytes: new Uint8Array(await readFile(path)),
-    // Relative attachment paths in the list start from its folder.
-    folder: dirname(path),
+    // Relative attachment paths in the list start from its folder: its real one, as it is now.
+    folder: await realpath(dirname(path)),
   };
 }
 

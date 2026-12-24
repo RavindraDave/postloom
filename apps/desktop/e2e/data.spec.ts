@@ -1,4 +1,27 @@
-import { appVersion, expect, firstPage, launchApp, test } from './fixtures';
+import { spawn } from 'node:child_process';
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { appVersion, expect, firstPage, launchApp, launchArgs, launchEnv, test } from './fixtures';
+
+test('a second copy closes without touching the data of the first', async ({ userDataDir }) => {
+  const app = await launchApp(userDataDir);
+  await firstPage(app);
+  const electronPath = await app.evaluate(() => process.execPath);
+  // The first thing starting up does with the data is look for a backup to restore.
+  const pending = join(userDataDir, 'restore-pending.json');
+  writeFileSync(pending, JSON.stringify({ fileName: 'none.sqlite' }));
+
+  const second = spawn(electronPath, launchArgs(), {
+    env: launchEnv(userDataDir),
+    stdio: 'ignore',
+  });
+  await new Promise((resolve, reject) => {
+    second.once('exit', resolve);
+    second.once('error', reject);
+  });
+  expect(existsSync(pending)).toBe(true);
+  await app.close();
+});
 
 test('backs up on request and keeps History and sending settings after a restart', async ({
   userDataDir,

@@ -10,11 +10,11 @@
   },
   "dependencies": {
     "@postloom/core": "workspace:*",
+    "fflate": "0.8.4",
     "papaparse": "5.7.2",
     "read-excel-file": "9.3.29"
   },
   "devDependencies": {
-    "@types/papaparse": "5.5.3",
-    "fflate": "0.8.4"
+    "@types/papaparse": "5.5.3"
   }
 }

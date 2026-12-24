@@ -7,7 +7,6 @@ import {
   checkRecipients,
   guessMapping,
   matchFields,
-  readSpreadsheet,
   reconcileMapping,
   toRecipientTable,
   type ColumnMapping,
@@ -22,6 +21,7 @@ import {
   type FileSystem,
 } from './attachment-files';
 import { readDocument } from './documents';
+import { inProcessReader, type FileReader } from './file-reader';
 import { accountDailyLimit } from './limits';
 import type { IpcHandlers } from './ipc-router';
 
@@ -29,6 +29,8 @@ export interface RecipientDeps {
   repos: Repositories;
   /** Shows the computer's file picker (spreadsheets only); null if cancelled. */
   pickSpreadsheetFile: () => Promise<(PickedFile & { folder?: string }) | null>;
+  /** Reads the spreadsheet; the app does it in a process of its own. */
+  reader?: FileReader;
   /** File access for attachments (tests fake it). */
   fs?: FileSystem;
   /** Today's date in UTC as YYYY-MM-DD (for the daily limit). */
@@ -75,6 +77,8 @@ type RecipientHandlers = Pick<
   | 'recipients:check'
   | 'recipients:row'
   | 'recipients:approveFolders'
+  | 'recipients:trustedFolders'
+  | 'recipients:forgetFolder'
 >;
 
 /**
@@ -87,10 +91,14 @@ export function createListService({
   pickSpreadsheetFile,
   todayUtc = () => new Date().toISOString().slice(0, 10),
   fs = nodeFileSystem,
+  reader = inProcessReader,
 }: RecipientDeps) {
   const lists = new Map<string, PickedList>();
-  /** Folders flagged by the latest check of each list, for "Trust these folders". */
-  const flagged = new Map<string, string[]>();
+  /**
+   * Folders the person was shown by the latest check of each list: only these
+   * can be trusted, and only files from these can be sent without trusting them.
+   */
+  const shown = new Map<string, string[]>();
 
   const resolverFor = async (token: string) =>
     createAttachmentResolver(
@@ -155,6 +163,7 @@ export function createListService({
     const files = new Map<number, AttachmentFile[]>();
     const missing: number[] = [];
     const blocked: number[] = [];
+    const network: number[] = [];
     const tooBig: number[] = [];
     const outside = new Map<string, number[]>();
     let fileCount = 0;
@@ -164,6 +173,7 @@ export function createListService({
       files.set(person.rowNo, found);
       if (found.some((file) => file.problem === 'missing')) missing.push(person.rowNo);
       if (found.some((file) => file.problem === 'blocked')) blocked.push(person.rowNo);
+      if (found.some((file) => file.problem === 'network')) network.push(person.rowNo);
       const size = found.reduce((sum, file) => sum + file.size, 0);
       if (size > MAX_ATTACHMENT_BYTES) tooBig.push(person.rowNo);
       fileCount += found.length;
@@ -178,6 +188,8 @@ export function createListService({
     const problems = [...result.problems];
     if (blocked.length)
       problems.push({ id: 'attachmentBlocked', severity: 'mustFix', rows: blocked });
+    if (network.length)
+      problems.push({ id: 'attachmentNetwork', severity: 'mustFix', rows: network });
     if (missing.length)
       problems.push({ id: 'attachmentMissing', severity: 'mustFix', rows: missing });
     if (tooBig.length) {
@@ -194,10 +206,8 @@ export function createListService({
         id: 'attachmentOutside',
         severity: 'worthALook',
         rows: [...new Set([...outside.values()].flat())].sort((a, b) => a - b),
-        values: { folder: outsideFolders[0] ?? '', folders: outsideFolders.length },
       });
     }
-    flagged.set(input.token, outsideFolders);
 
     return {
       ...result,
@@ -222,7 +232,7 @@ export function createListService({
     'recipients:pick': async () => {
       const picked = await pickSpreadsheetFile();
       if (!picked) return null;
-      const sheets = (await readSpreadsheet(picked.bytes, picked.name))
+      const sheets = (await reader.sheets(picked.bytes, picked.name))
         .map((sheet) => ({ name: sheet.name, table: toRecipientTable(sheet.rows) }))
         .filter((sheet) => sheet.table.headers.length > 0);
       if (sheets.length === 0) {
@@ -236,7 +246,10 @@ export function createListService({
         sheets: new Map(sheets.map((sheet) => [sheet.name, sheet.table])),
       });
       // Keep only the last few lists: a big spreadsheet takes real memory.
-      for (const old of [...lists.keys()].slice(0, -KEPT_LISTS)) lists.delete(old);
+      for (const old of [...lists.keys()].slice(0, -KEPT_LISTS)) {
+        lists.delete(old);
+        shown.delete(old);
+      }
       return {
         token,
         fileName: picked.name.slice(0, 200),
@@ -288,20 +301,39 @@ export function createListService({
         values: recipient.values,
         attachments: recipient.attachments.map((typed) => {
           const file = resolveFile(typed);
-          return { name: file.name, size: file.size, problem: file.problem };
+          return {
+            name: file.name,
+            size: file.size,
+            problem: file.problem,
+            outsideFolder: file.outsideFolder,
+          };
         }),
       };
     },
 
-    'recipients:approveFolders': async ({ token }) => {
-      const folders = flagged.get(token) ?? [];
+    'recipients:approveFolders': async ({ token, folders: asked }) => {
+      const folders = asked.filter((folder) => shown.get(token)?.includes(folder));
       const approved = await repos.settings.get<string[]>(APPROVED_FOLDERS_KEY, []);
       await repos.settings.set(APPROVED_FOLDERS_KEY, [...new Set([...approved, ...folders])]);
       return { ok: true as const };
     },
 
+    'recipients:trustedFolders': async () => ({
+      folders: await repos.settings.get<string[]>(APPROVED_FOLDERS_KEY, []),
+    }),
+
+    'recipients:forgetFolder': async ({ folder }) => {
+      const approved = await repos.settings.get<string[]>(APPROVED_FOLDERS_KEY, []);
+      await repos.settings.set(
+        APPROVED_FOLDERS_KEY,
+        approved.filter((one) => one !== folder),
+      );
+      return { ok: true as const };
+    },
+
     'recipients:check': async (input) => {
       const result = await check(input);
+      shown.set(input.token, result.attachments.outsideFolders);
       const leftOut = { skipped: 0, disabled: 0, doNotEmail: 0, duplicate: 0 };
       for (const row of result.leftOut) leftOut[row.reason] += 1;
       return {
@@ -315,7 +347,11 @@ export function createListService({
     },
   };
 
-  return { handlers, check, file };
+  /** Whether the latest check the person saw named every one of these folders. */
+  const wereShown = (token: string, folders: string[]) =>
+    folders.every((folder) => shown.get(token)?.includes(folder));
+
+  return { handlers, check, file, wereShown };
 }
 
 export type ListService = ReturnType<typeof createListService>;

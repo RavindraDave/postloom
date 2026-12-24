@@ -10,11 +10,14 @@ export const MAX_PASTED_COLUMNS = 8;
  * text isn't a grid (no tabs), or is too big, so it pastes as ordinary text.
  */
 export function tableFromTabbedText(text: string): TableNode | null {
-  const lines = text.replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n');
-  if (lines.length === 0 || !lines.some((line) => line.includes('\t'))) return null;
+  // Checked before anything is built: the clipboard can hold megabytes.
+  if (!text.includes('\t')) return null;
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+  if (lines.length === 0 || lines.length > MAX_PASTED_ROWS) return null;
   const rows = lines.map((line) => line.split('\t').map((cell) => cell.trim()));
   const width = Math.max(...rows.map((row) => row.length));
-  if (width < 2 || width > MAX_PASTED_COLUMNS || rows.length > MAX_PASTED_ROWS) return null;
+  if (width < 2 || width > MAX_PASTED_COLUMNS) return null;
 
   return {
     type: 'table',

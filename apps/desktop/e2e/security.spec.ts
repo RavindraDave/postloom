@@ -88,7 +88,15 @@ test('the preload exposes only the typed Postloom API', async ({ page }) => {
     senders: ['create', 'delete', 'list', 'setBrand', 'update'],
     assets: ['pickImage', 'totalSize'],
     // The screen never gets a file path, only a token for the picked list.
-    recipients: ['approveFolders', 'check', 'inspect', 'pick', 'row'],
+    recipients: [
+      'approveFolders',
+      'check',
+      'forgetFolder',
+      'inspect',
+      'pick',
+      'row',
+      'trustedFolders',
+    ],
     // Backups are named from the list; the screen never passes a path.
     data: ['backupNow', 'backups', 'clearHistory', 'openFolder', 'restore'],
     // The list is added to as text and read a page at a time, never as a file.

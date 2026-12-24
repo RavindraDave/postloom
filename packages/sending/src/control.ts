@@ -15,8 +15,9 @@ export function createControl() {
   return {
     requested: () => request,
     pause(reason: PauseReason = 'user') {
-      // Stop wins over a later pause.
-      if (request !== 'stop') request = reason;
+      // Stop wins over a later pause, and any reason over the computer going to
+      // sleep: only a send that was simply going out carries on after waking.
+      if (request !== 'stop' && !(reason === 'sleep' && request)) request = reason;
       wakeAll();
     },
     stop() {

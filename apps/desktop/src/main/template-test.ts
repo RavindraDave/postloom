@@ -11,6 +11,7 @@ import { inlineImagesFor, senderBrand } from './brand';
 import { assertNotOnDoNotEmailList } from './do-not-email';
 import { readDocument, unsubscribeAddress } from './documents';
 import type { IpcHandlers } from './ipc-router';
+import { sendTest } from './limits';
 
 /** Marks test emails so they're never mistaken for the real thing. */
 export const TEST_SUBJECT_PREFIX = '[Test] ';
@@ -46,17 +47,19 @@ export function createTemplateTestHandler({
         writeDocumentToMjml(document, look, values ? { values } : 'placeholder'),
       );
       const assetIds = emailAssetIds(document, look);
-      await send(await loadSmtpConfig(account, { repos, vault, extraCa, tokens, oauth }), {
-        from: { name: sender.fromName, address: sender.fromAddress },
-        replyTo: sender.replyTo ?? undefined,
-        // The same header a real send carries, so the test shows what people get.
-        unsubscribeTo: unsubscribeAddress(document, sender),
-        to: [recipient],
-        subject: `${TEST_SUBJECT_PREFIX}${renderSubject(template.subject, values, document.attrs?.detailFormats) || template.name}`,
-        html,
-        text,
-        inlineImages: await inlineImagesFor(repos, assetIds),
-      });
+      await sendTest(repos, account, async () =>
+        send(await loadSmtpConfig(account, { repos, vault, extraCa, tokens, oauth }), {
+          from: { name: sender.fromName, address: sender.fromAddress },
+          replyTo: sender.replyTo ?? undefined,
+          // The same header a real send carries, so the test shows what people get.
+          unsubscribeTo: unsubscribeAddress(document, sender),
+          to: [recipient],
+          subject: `${TEST_SUBJECT_PREFIX}${renderSubject(template.subject, values, document.attrs?.detailFormats) || template.name}`,
+          html,
+          text,
+          inlineImages: await inlineImagesFor(repos, assetIds),
+        }),
+      );
       return { sentTo: recipient };
     },
   };

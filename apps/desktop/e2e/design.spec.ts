@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, firstPage, launchApp, test } from './fixtures';
-import { makeDocx } from './docx';
+import { makeDocx, makeWordFile } from './docx';
 
 test('designs with columns and a show-only-if part, previewed with example details', async ({
   page,
@@ -100,5 +100,36 @@ test('imports a Word document with its picture and details', async ({ userDataDi
   const preview = page.frameLocator('iframe[title="Email preview"]');
   await expect(preview.getByText('Dear Asha,')).toBeVisible();
 
+  await app.close();
+});
+
+test('gives up on a Word document that takes too long, and carries on', async ({ userDataDir }) => {
+  const file = join(userDataDir, 'Enormous.docx');
+  // Three million empty paragraphs: small on disk once compressed, and very slow to read.
+  writeFileSync(file, makeWordFile('<w:p/>'.repeat(3_000_000)));
+  const app = await launchApp(userDataDir, {
+    POSTLOOM_TEST_PICK_HTML: file,
+    POSTLOOM_TEST_READ_TIMEOUT: '1500',
+  });
+  const page = await firstPage(app);
+  await page.getByRole('link', { name: 'Templates' }).click();
+  await page.getByRole('button', { name: 'More template options' }).click();
+  await page.getByRole('menuitem', { name: 'Import an HTML email or Word document…' }).click();
+
+  // The app itself answers while the file is being read.
+  const asked = Date.now();
+  await app.evaluate(() => process.pid);
+  expect(Date.now() - asked).toBeLessThan(2_000);
+  await expect(page.getByText(/Reading that file took too long/)).toBeVisible();
+  // And the reading process is gone.
+  await expect
+    .poll(() =>
+      app.evaluate(
+        ({ app: electron }) =>
+          electron.getAppMetrics().filter((found) => found.name === 'Postloom reading a file')
+            .length,
+      ),
+    )
+    .toBe(0);
   await app.close();
 });

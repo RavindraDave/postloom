@@ -244,7 +244,26 @@ describe('sending engine', () => {
     );
     expect(await h.run()).toEqual({ status: 'finished' });
     expect((await repos.sends.recipients(send.id, 'failed'))[0]?.errorCode).toBe('rejected:550');
-    expect(h.sleeps).toEqual([]);
+    // Only the usual gap before the next person: no wait to try again.
+    expect(h.sleeps).toEqual([1000]);
+  });
+
+  it('remembers which of a row’s addresses were refused when others were not', async () => {
+    const send = await makeSend(2);
+    const { run } = harness(send.id, (_, call) => ({
+      messageId: '',
+      accepted: [],
+      rejected: call === 1 ? ['CARL@example.com'] : [],
+    }));
+    await opened.db
+      .updateTable('send_recipients')
+      .set({ cc: 'dee@example.com, carl@example.com' })
+      .execute();
+    expect(await run()).toMatchObject({ status: 'finished' });
+    expect(await repos.sends.recipients(send.id)).toMatchObject([
+      { status: 'sent', errorCode: 'partly:3' },
+      { status: 'sent', errorCode: null },
+    ]);
   });
 
   it('pauses when the password stops working, keeping the person in the queue', async () => {
@@ -267,7 +286,8 @@ describe('sending engine', () => {
     const h = harness(send.id, () => smtpError({ code: 'ETIMEDOUT' }));
     expect(await h.run()).toEqual({ status: 'paused', reason: 'connection' });
     expect(await repos.sends.counts(send.id)).toMatchObject({ uncertain: 3, pending: 2 });
-    expect(h.sleeps).toEqual([]);
+    // The gap between people, even though none got through; never a wait to try again.
+    expect(h.sleeps).toEqual([1000, 1000]);
   });
 
   it('marks a person failed when their email can’t be built', async () => {

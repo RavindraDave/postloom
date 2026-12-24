@@ -12,7 +12,8 @@ import {
 export interface EngineStore {
   nextPending(): Promise<SendRecipient | null>;
   claim(recipientId: string): Promise<boolean>;
-  markSent(recipientId: string, messageId: string): Promise<unknown>;
+  /** `note`: a short code when it didn't reach every address (see `partlyRefused`). */
+  markSent(recipientId: string, messageId: string, note?: string): Promise<unknown>;
   markFailed(recipientId: string, errorCode: string): Promise<unknown>;
   markUncertain(recipientId: string, errorCode: string): Promise<unknown>;
   release(recipientId: string): Promise<unknown>;
@@ -107,6 +108,23 @@ const PAUSE_FOR: Partial<Record<EmailRefusal, PauseReason>> = {
 const ABOUT_THE_PERSON_TOO = new Set<EmailRefusal>(['sandbox']);
 
 /**
+ * One email can go to several addresses, and a server may take it for some and
+ * refuse others. Which ones, as their places among To, Cc and Bcc (from 1),
+ * so the code itself never holds an address: `partly:2,3`.
+ */
+function partlyRefused(
+  person: { to: string[]; cc: string[]; bcc: string[] },
+  rejected: string[],
+): string | undefined {
+  if (rejected.length === 0) return undefined;
+  const refused = new Set(rejected.map((address) => address.toLowerCase()));
+  const places = [...person.to, ...person.cc, ...person.bcc].flatMap((address, index) =>
+    refused.has(address.toLowerCase()) ? [String(index + 1)] : [],
+  );
+  return `partly:${places.join(',')}`;
+}
+
+/**
  * Sends to everyone still pending, one at a time (PLAN.md §9). The rules
  * that keep people from getting an email twice:
  * - a person is claimed (`sending`, committed) before the server is contacted;
@@ -170,7 +188,8 @@ export async function runSend(options: EngineOptions): Promise<Outcome> {
 
   await store.setStatus('sending');
   await progress(true);
-  let sentBefore = false;
+  /** Whether the provider has been asked to take an email yet (it may have refused). */
+  let triedBefore = false;
   let doubtfulInARow = 0;
   let refusedInARow = 0;
 
@@ -188,7 +207,7 @@ export async function runSend(options: EngineOptions): Promise<Outcome> {
     if ((await store.sentToday()) >= options.dailyLimit) return pause('dailyLimit');
 
     // The gap between emails, so the provider doesn't see a burst.
-    if (sentBefore && options.delayMs > 0) {
+    if (triedBefore && options.delayMs > 0) {
       await sleep(options.delayMs);
       const afterWait = await stopOrPause();
       if (afterWait) return afterWait;
@@ -231,6 +250,7 @@ export async function runSend(options: EngineOptions): Promise<Outcome> {
       const started = now();
       let result: SendResult | null = null;
       let failure: SendFailure | null = null;
+      triedBefore = true;
       try {
         result = await options.send(email);
       } catch (error) {
@@ -239,10 +259,9 @@ export async function runSend(options: EngineOptions): Promise<Outcome> {
       // Saving the outcome is outside the try: if the database can't record a
       // sent email, the engine stops, and on restart that person is `uncertain`.
       if (result) {
-        await store.markSent(person.id, result.messageId);
+        await store.markSent(person.id, result.messageId, partlyRefused(person, result.rejected));
         await store.recordSent();
         sendTimeMs = Math.max(1, now() - started);
-        sentBefore = true;
         doubtfulInARow = 0;
         refusedInARow = 0;
         break;

@@ -1,10 +1,12 @@
 import {
+  AppError,
   PROVIDER_PRESETS,
   resolveDailyLimitWithSource,
   type DailyLimitSource,
   type EmailAccount,
 } from '@postloom/core';
 import type { Repositories } from '@postloom/db';
+import { utcDay } from '@postloom/sending';
 import { appSendingDefaults } from './preferences';
 
 /** Where the app keeps which accounts were confirmed to send more than their provider preset's figure. */
@@ -70,4 +72,36 @@ export async function accountDailyLimit(
     providerLimit: PROVIDER_PRESETS[account.provider].dailyLimit ?? undefined,
     accountLimitConfirmed: await limitConfirmed(repos, account),
   });
+}
+
+/** The last test email of each account; the next one waits for it. */
+const lastTest = new Map<string, Promise<unknown>>();
+
+/**
+ * Sends a test email. They go out from the same account as everything else,
+ * so the provider counts them too: none once the account's daily limit is
+ * reached. One at a time, so several asked for at once can't all slip under it.
+ */
+export function sendTest(
+  repos: Repositories,
+  account: EmailAccount,
+  send: () => Promise<unknown>,
+): Promise<void> {
+  const test = (lastTest.get(account.id) ?? Promise.resolve()).then(async () => {
+    await checkTestAllowed(repos, account);
+    await send();
+    await repos.usage.add(account.id, utcDay());
+  });
+  lastTest.set(
+    account.id,
+    test.catch(() => undefined),
+  );
+  return test;
+}
+
+async function checkTestAllowed(repos: Repositories, account: EmailAccount): Promise<void> {
+  const { value } = await accountDailyLimit(repos, account);
+  if ((await repos.usage.sentOn(account.id, utcDay())) >= value) {
+    throw new AppError({ code: 'VALIDATION_FAILED', messageKey: 'errors.testOverDailyLimit' });
+  }
 }

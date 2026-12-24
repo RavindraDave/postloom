@@ -419,6 +419,26 @@ describe('carryOnTime', () => {
   });
 });
 
+describe('unusual time zones', () => {
+  it('finds a skipped time even when the clocks changed by part of a minute', () => {
+    // Liberia went from 44 minutes 30 seconds behind UTC to UTC itself.
+    const found = toInstant(at(1972, 1, 7, 0, 0), 'Africa/Monrovia');
+    expect(found).toMatchObject({ adjusted: 'skipped' });
+    expect(found?.instantMs).toBe(utc('1972-01-07T00:44:30Z'));
+  });
+
+  it('knows a zone however its letters are written, as often as it is asked', () => {
+    const name = 'europe/london';
+    for (let n = 0; n < 200; n += 1) {
+      const zone = Array.from(name, (letter, i) =>
+        (n >> (i % 8)) & 1 ? letter.toUpperCase() : letter,
+      ).join('');
+      expect(isTimeZone(zone)).toBe(true);
+    }
+    expect(toLocalTime(utc('2027-07-15T23:05Z'), 'Europe/London')).toEqual({ hour: 0, minute: 5 });
+  });
+});
+
 describe('toLocalTime', () => {
   it('reads the time of day off a clock in the zone', () => {
     expect(toLocalTime(utc('2027-07-15T03:30:59Z'), 'Asia/Kolkata')).toEqual({

@@ -616,3 +616,15 @@ describe('refusals from the Gmail API', () => {
     });
   });
 });
+
+describe("words in the person's own address", () => {
+  it('are never read as what the provider means', () => {
+    for (const address of [
+      'SubmissionQuotaExceededException@example.com',
+      'submissionquotaexceededexception@example.com',
+    ]) {
+      const error = reply(`550 5.1.1 <${address}>: Recipient address rejected: User unknown`);
+      expect(recogniseRefusal(error)).toBe('noSuchPerson');
+    }
+  });
+});

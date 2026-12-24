@@ -62,4 +62,25 @@ describe('preparing a picture', () => {
       expect.objectContaining({ messageKey: 'errors.imageTooBig' }),
     );
   });
+
+  it('refuses a picture with far too many pixels before decoding it', () => {
+    const decode = vi.fn(() => fakeImage(10, 10));
+    const png = new Uint8Array(33);
+    png.set(PNG.slice(0, 8));
+    new DataView(png.buffer).setUint32(16, 30_000);
+    new DataView(png.buffer).setUint32(20, 30_000);
+    // An app segment, padding, then the frame: 30,000 by 30,000.
+    const jpeg = new Uint8Array([
+      ...[0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xff, 0xc2, 0, 17, 8],
+      ...[0x75, 0x30, 0x75, 0x30, 3, 0, 0, 0, 0],
+    ]);
+    for (const bytes of [png, jpeg]) {
+      expect(() => prepareImage(bytes, { decode })).toThrow(
+        expect.objectContaining({ messageKey: 'errors.imageTooManyPixels' }),
+      );
+    }
+    expect(decode).not.toHaveBeenCalled();
+    new DataView(png.buffer).setUint32(16, 3_000);
+    expect(prepareImage(png, { decode }).width).toBe(10);
+  });
 });

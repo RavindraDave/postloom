@@ -64,18 +64,8 @@ const picture = `<w:p><w:r><w:drawing>
   </wp:inline>
 </w:drawing></w:r></w:p>`;
 
-/**
- * A small Word letter for tests (no binary fixtures in the repo): a picture,
- * mail-merge style placeholders and a two-column table.
- */
-export function makeDocx(): Buffer {
-  const body = [
-    picture,
-    text('Dear «First Name»,'),
-    text('Invoice {{Invoice No}} is due.'),
-    `<w:tbl><w:tr>${cell('Item')}${cell('Price')}</w:tr><w:tr>${cell('Tulips')}${cell('3')}</w:tr></w:tbl>`,
-    text('Kind regards'),
-  ].join('');
+/** A Word file with this body, and any extra parts. */
+export function makeWordFile(body: string, extra: Record<string, string | Buffer> = {}): Buffer {
   return zip({
     '[Content_Types].xml': Buffer.from(
       `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`,
@@ -89,6 +79,23 @@ export function makeDocx(): Buffer {
     'word/_rels/document.xml.rels': Buffer.from(
       `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="${PACKAGE_RELS}"><Relationship Id="rIdLogo" Type="${R}/image" Target="media/logo.png"/></Relationships>`,
     ),
-    'word/media/logo.png': makePng(200, 100, [47, 93, 140]),
+    ...Object.fromEntries(
+      Object.entries(extra).map(([name, content]) => [name, Buffer.from(content)]),
+    ),
   });
+}
+
+/**
+ * A small Word letter for tests (no binary fixtures in the repo): a picture,
+ * mail-merge style placeholders and a two-column table.
+ */
+export function makeDocx(): Buffer {
+  const body = [
+    picture,
+    text('Dear «First Name»,'),
+    text('Invoice {{Invoice No}} is due.'),
+    `<w:tbl><w:tr>${cell('Item')}${cell('Price')}</w:tr><w:tr>${cell('Tulips')}${cell('3')}</w:tr></w:tbl>`,
+    text('Kind regards'),
+  ].join('');
+  return makeWordFile(body, { 'word/media/logo.png': makePng(200, 100, [47, 93, 140]) });
 }

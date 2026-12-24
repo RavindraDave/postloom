@@ -621,8 +621,25 @@ export function useResolveUncertain() {
 export function useTrustFolders() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (token: string) => unwrap(window.postloom.recipients.approveFolders({ token })),
+    mutationFn: (shown: { token: string; folders: string[] }) =>
+      unwrap(window.postloom.recipients.approveFolders(shown)),
     onSuccess: () => client.invalidateQueries({ queryKey: ['lists', 'check'] }),
+  });
+}
+
+/** The folders trusted for attachments (Settings). */
+export function useTrustedFolders() {
+  return useQuery({
+    queryKey: ['lists', 'trustedFolders'] as const,
+    queryFn: () => unwrap(window.postloom.recipients.trustedFolders()),
+  });
+}
+
+export function useForgetFolder() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (folder: string) => unwrap(window.postloom.recipients.forgetFolder({ folder })),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['lists'] }),
   });
 }
 

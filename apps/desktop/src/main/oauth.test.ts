@@ -191,6 +191,32 @@ describe('accounts that sign in with Google or Microsoft', () => {
     ).rejects.toMatchObject({ messageKey: 'errors.signInOtherAddress' });
   });
 
+  it('leaves an account as it was when the keychain refuses the new sign-in', async () => {
+    const { handlers, vault } = setUp();
+    const account = await repos.accounts.create(
+      {
+        name: 'Gmail',
+        provider: 'gmail',
+        host: 'smtp.gmail.com',
+        port: 587,
+        security: 'starttls',
+        username: 'asha@gmail.example',
+        address: 'asha@gmail.example',
+        dailyLimit: null,
+        delayMs: null,
+      },
+      vault.encrypt('app password'),
+    );
+    vault.encrypt = () => {
+      throw new Error('refused');
+    };
+    await expect(
+      handlers['accounts:signIn']({ provider: 'google', accountId: account.id }),
+    ).rejects.toThrow('refused');
+    // Otherwise the app password would later be sent to Google as a sign-in token.
+    expect((await repos.accounts.get(account.id)).auth).toBe('password');
+  });
+
   it('lets a signed-in account be renamed and limited, but not pointed elsewhere', async () => {
     const { handlers, verify } = setUp();
     const account = await handlers['accounts:signIn']({ provider: 'microsoft' });

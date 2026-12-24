@@ -1,3 +1,4 @@
+import type { Readable } from 'node:stream';
 import { AppError, type EmailRefusal } from '@postloom/core';
 import {
   assertNoHeaderInjection,
@@ -75,8 +76,13 @@ const REFUSAL_KINDS: Record<EmailRefusal, FailureKind> = {
 const BEFORE_SENDING = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EDNS', 'ETLS', 'EAI_AGAIN']);
 const AUTH_CODES = new Set(['EAUTH', 'ENOAUTH', 'EOAUTH2']);
 
-/** Sorts a Nodemailer/Node error into what it means for the person being emailed. */
-export function classifyFailure(error: unknown): SendFailure {
+/**
+ * Sorts a Nodemailer/Node error into what it means for the person being
+ * emailed. `contentStarted` says whether any of the email itself had gone to
+ * the server: Nodemailer reports a lost connection the same way (command
+ * `CONN`) whether it never connected or lost the answer to a whole email.
+ */
+export function classifyFailure(error: unknown, contentStarted = false): SendFailure {
   if (error instanceof SendFailure) return error;
   if (error instanceof AppError && error.code === 'VALIDATION_FAILED') {
     return new SendFailure('invalid', error.messageKey, { cause: error });
@@ -111,7 +117,7 @@ export function classifyFailure(error: unknown): SendFailure {
   if (responseCode >= 500) {
     return new SendFailure('rejected', String(responseCode), { cause: error });
   }
-  if (BEFORE_SENDING.has(code) || command === 'CONN') {
+  if (!contentStarted && (BEFORE_SENDING.has(code) || command === 'CONN')) {
     return new SendFailure('offline', code || 'CONN', { cause: error });
   }
   return new SendFailure('uncertain', code || 'unknown', { cause: error });
@@ -134,8 +140,23 @@ export function openMailer(config: SmtpAccountConfig, renewAccessToken?: RenewAc
     pool: true,
     ...(renewAccessToken ? { renewAccessToken } : {}),
   });
+  // Whether any of the current email's content was handed to a connection
+  // (Nodemailer reads the content only once the server has said "go ahead").
+  // Emails go out one at a time, so there is only ever one to keep track of.
+  let contents: Readable[] = [];
+  transport.use('stream', (mail, done) => {
+    const { message } = mail;
+    const createReadStream = message.createReadStream.bind(message);
+    message.createReadStream = (options) => {
+      const content = createReadStream(options);
+      contents.push(content);
+      return content;
+    };
+    done();
+  });
   return {
     async send(email) {
+      contents = [];
       try {
         assertNoHeaderInjection(email);
         const info = await transport.sendMail(toMailOptions(email));
@@ -145,7 +166,10 @@ export function openMailer(config: SmtpAccountConfig, renewAccessToken?: RenewAc
           rejected: info.rejected.map(String),
         };
       } catch (error) {
-        throw classifyFailure(error);
+        throw classifyFailure(
+          error,
+          contents.some((content) => content.readableDidRead),
+        );
       }
     },
     close: () => {

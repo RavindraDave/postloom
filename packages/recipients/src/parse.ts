@@ -1,6 +1,8 @@
 import { AppError } from '@postloom/core';
 import Papa from 'papaparse';
 import readXlsxFile from 'read-excel-file/node';
+import { repack, unpackSafely } from './safe-zip';
+import { sheetExtent } from './sheet-extent';
 
 /** One sheet of a spreadsheet: every cell as text, exactly as people see it. */
 export interface SheetTable {
@@ -12,6 +14,11 @@ export interface SheetTable {
 export const MAX_SPREADSHEET_BYTES = 25 * 1024 * 1024;
 /** More rows than this can't be sent in one go (and would freeze a preview). */
 export const MAX_ROWS = 20_000;
+/** No mail merge needs more columns, and every row gets all of them. */
+export const MAX_COLUMNS = 500;
+/** What an Excel file may unpack to, and how many places its cells may span. */
+const XLSX_LIMITS = { maxTotalBytes: 300 * 1024 * 1024, maxPartBytes: 150 * 1024 * 1024 };
+const MAX_XLSX_PLACES = 12_000_000;
 
 /**
  * Reads an Excel (.xlsx) or CSV file into sheets of text cells. Numbers keep
@@ -44,16 +51,35 @@ function spreadsheetKind(bytes: Uint8Array, fileName: string): 'xlsx' | 'xls' | 
 
 async function readXlsx(bytes: Uint8Array): Promise<SheetTable[]> {
   try {
-    const sheets = await readXlsxFile(Buffer.from(bytes), { parseNumber: (text) => text });
+    const files = unpackSafely(bytes, XLSX_LIMITS);
+    checkSheets(files);
+    const sheets = await readXlsxFile(Buffer.from(repack(files)), { parseNumber: (text) => text });
     return sheets.map((sheet) => ({
       name: sheet.sheet,
       rows: limitRows(sheet.data.map((row) => row.map(cellText))),
     }));
   } catch (error) {
+    if (error instanceof AppError) throw error;
     throw new AppError(
       { code: 'VALIDATION_FAILED', messageKey: 'errors.spreadsheetUnreadable' },
       { cause: error },
     );
+  }
+}
+
+/** Refuses sheets that are too long or wide before the reader builds them. */
+function checkSheets(files: Record<string, Uint8Array>): void {
+  let places = 0;
+  // Every part, whatever its name: the file itself says which ones are sheets.
+  for (const content of Object.values(files)) {
+    const xml = new TextDecoder().decode(content);
+    if (!xml.includes('sheetData')) continue;
+    const extent = sheetExtent(xml);
+    if (!extent) throw new Error('A cell is outside the sheet');
+    checkRowCount(extent.rows);
+    checkColumnCount(extent.columns);
+    places += extent.places;
+    if (places > MAX_XLSX_PLACES) tooManyColumns();
   }
 }
 
@@ -95,8 +121,16 @@ function timeText(value: Date): string | null {
 
 function readCsv(bytes: Uint8Array): string[][] {
   const text = decodeText(bytes);
-  const result = Papa.parse<string[]>(text, { skipEmptyLines: 'greedy' });
-  return limitRows(result.data.map((row) => row.map((cell) => cell.trim())));
+  const rows: string[][] = [];
+  Papa.parse<string[]>(text, {
+    skipEmptyLines: 'greedy',
+    // Row by row, so a file with far too many is given up on early.
+    step: ({ data }, parser) => {
+      rows.push(data.map((cell) => cell.trim()));
+      if (rows.length > MAX_ROWS + 50) parser.abort();
+    },
+  });
+  return limitRows(rows);
 }
 
 /** CSV files come as UTF-8 (with or without BOM) or UTF-16 from Excel's "Unicode text". */
@@ -110,14 +144,34 @@ function decodeText(bytes: Uint8Array): string {
 }
 
 function limitRows(rows: string[][]): string[][] {
-  if (rows.length > MAX_ROWS + 50) {
+  checkRowCount(rows.length);
+  let width = 0;
+  for (const row of rows) width = Math.max(width, row.findLastIndex((cell) => cell !== '') + 1);
+  checkColumnCount(width);
+  // Empty cells past the last filled column (a row of stray commas) are dropped.
+  return rows.map((row) => (row.length > width ? row.slice(0, width) : row));
+}
+
+function checkColumnCount(columns: number): void {
+  if (columns > MAX_COLUMNS) tooManyColumns();
+}
+
+function tooManyColumns(): never {
+  throw new AppError({
+    code: 'VALIDATION_FAILED',
+    messageKey: 'errors.spreadsheetTooManyColumns',
+    details: { max: MAX_COLUMNS },
+  });
+}
+
+function checkRowCount(rows: number): void {
+  if (rows > MAX_ROWS + 50) {
     throw new AppError({
       code: 'VALIDATION_FAILED',
       messageKey: 'errors.spreadsheetTooManyRows',
       details: { max: MAX_ROWS },
     });
   }
-  return rows;
 }
 
 function sheetNameFor(fileName: string): string {

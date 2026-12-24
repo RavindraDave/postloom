@@ -19,6 +19,7 @@ export interface LocalTime {
   minute: number;
 }
 
+const SECOND_MS = 1_000;
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 
@@ -29,6 +30,8 @@ export const SCHEDULE_LATE_WINDOW_MS = 10 * MINUTE_MS;
 export const SCHEDULE_FURTHEST_DAYS = 30;
 
 const formatters = new Map<string, Intl.DateTimeFormat>();
+/** Zones kept ready; far more than anyone schedules in. */
+const MAX_FORMATTERS = 50;
 
 function formatterFor(zone: string): Intl.DateTimeFormat {
   let formatter = formatters.get(zone);
@@ -45,6 +48,7 @@ function formatterFor(zone: string): Intl.DateTimeFormat {
       minute: 'numeric',
       second: 'numeric',
     });
+    if (formatters.size >= MAX_FORMATTERS) formatters.clear();
     formatters.set(zone, formatter);
   }
   return formatter;
@@ -146,11 +150,12 @@ export function toInstant(local: LocalDateTime, zone: string): ZonedInstant | nu
       adjusted: matches.some((other) => other !== first) ? 'repeated' : 'none',
     };
   }
-  // No moment shows this time: the clocks jump over it. Find the jump, minute by minute.
+  // No moment shows this time: the clocks jump over it. Find the jump, to the second:
+  // a few old changes weren't by whole minutes.
   let before = wall - Math.max(...offsets);
   let after = wall - Math.min(...offsets);
-  while (after - before > MINUTE_MS) {
-    const middle = before + Math.floor((after - before) / (2 * MINUTE_MS)) * MINUTE_MS;
+  while (after - before > SECOND_MS) {
+    const middle = before + Math.floor((after - before) / (2 * SECOND_MS)) * SECOND_MS;
     if (wallClock(middle, zone) < wall) before = middle;
     else after = middle;
   }

@@ -7,7 +7,7 @@ import {
 } from '@postloom/email';
 import { STARTER_GALLERY } from '@postloom/editor';
 import type { Outcome } from '@postloom/sending';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -638,6 +638,27 @@ describe('the "Do not email" list and sends', () => {
 });
 
 describe('attachments', () => {
+  it('sends nothing when a file leads somewhere else than when it was checked', async () => {
+    const elsewhere = mkdtempSync(join(tmpdir(), 'postloom-elsewhere-'));
+    writeFileSync(join(elsewhere, 'salaries.pdf'), '%PDF');
+    writeFileSync(join(listFolder, 'INV-1.pdf'), '%PDF');
+    listText =
+      'Email,First Name,Invoice No,Amount,Due Date,Attachment\nasha@example.com,Asha,1,2,3,INV-1.pdf';
+    const { input } = await setUp();
+    expect((await handlers['recipients:check'](input)).attachments.outsideFolders).toEqual([]);
+    rmSync(join(listFolder, 'INV-1.pdf'));
+    symlinkSync(join(elsewhere, 'salaries.pdf'), join(listFolder, 'INV-1.pdf'));
+    await expect(handlers['sends:start'](input)).rejects.toMatchObject({
+      messageKey: 'errors.attachmentsChanged',
+    });
+    // Once the person has seen the new folder, it's their choice.
+    await handlers['recipients:check'](input);
+    const started = await handlers['sends:start'](input);
+    await until(started.id, (send) => send.status === 'finished' && !send.running);
+    expect(delivered).toHaveLength(1);
+    rmSync(elsewhere, { recursive: true, force: true });
+  });
+
   it('checks each file before sending, and attaches them', async () => {
     const elsewhere = mkdtempSync(join(tmpdir(), 'postloom-elsewhere-'));
     mkdirSync(join(listFolder, 'invoices'));
@@ -661,13 +682,28 @@ describe('attachments', () => {
 
     // The preview shows each person's files.
     const cara = await handlers['recipients:row']({ ...input, rowNo: 4 });
-    expect(cara.attachments).toEqual([{ name: 'missing.pdf', size: 0, problem: 'missing' }]);
+    expect(cara.attachments).toEqual([
+      { name: 'missing.pdf', size: 0, problem: 'missing', outsideFolder: null },
+    ]);
+
+    // A folder the person wasn't shown can't be trusted, whoever asks.
+    await handlers['recipients:approveFolders']({ token: input.token, folders: ['/'] });
+    expect((await handlers['recipients:check'](input)).attachments.outsideFolders).toHaveLength(1);
 
     // Trusting the folder clears the flag; leaving Cara out clears the must-fix.
-    await handlers['recipients:approveFolders']({ token: input.token });
+    await handlers['recipients:approveFolders']({
+      token: input.token,
+      folders: check.attachments.outsideFolders,
+    });
     const again = await handlers['recipients:check']({ ...input, skipRows: [4] });
     expect(again.problems.filter((p) => p.id.startsWith('attachment'))).toEqual([]);
     expect(again.problems.some((p) => p.severity === 'mustFix')).toBe(false);
+
+    // Settings lists it, and can take the trust away again.
+    const { folders } = await handlers['recipients:trustedFolders'](undefined);
+    expect(folders).toEqual(check.attachments.outsideFolders);
+    await handlers['recipients:forgetFolder']({ folder: folders[0] ?? '' });
+    expect((await handlers['recipients:check'](input)).attachments.outsideFolders).toEqual(folders);
 
     const started = await handlers['sends:start']({ ...input, skipRows: [4] });
     await until(started.id, (s) => s.status === 'finished' && !s.running);

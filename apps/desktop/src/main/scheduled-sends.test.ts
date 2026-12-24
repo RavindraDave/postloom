@@ -561,6 +561,89 @@ describe('sleep', () => {
   });
 });
 
+describe('stopped while the computer goes to sleep', () => {
+  it('stays stopped when it wakes', async () => {
+    const { sender } = await newAccount();
+    await app.handlers['senders:update']({ id: sender.id, delayMs: 60_000 });
+    const send = await app.handlers['sends:start'](await choices(sender.id, PEOPLE));
+    await vi.waitFor(() => {
+      expect(delivered).toHaveLength(1);
+    });
+    app.services.sends.pauseAll('sleep');
+    await until(send.id, (found) => found.pauseReason === 'sleep');
+    await app.handlers['sends:stop']({ id: send.id });
+    await app.handlers['senders:update']({ id: sender.id, delayMs: 0 });
+    await app.services.sends.wake();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect((await record(send.id)).status).toBe('stopped');
+    expect(delivered).toHaveLength(1);
+  });
+});
+
+describe('stopped or paused while others start again after sleep', () => {
+  it.each(['stop', 'pause'] as const)('%s is not lost', async (what) => {
+    const ids: string[] = [];
+    for (const n of [1, 2]) {
+      const { sender } = await newAccount();
+      await app.handlers['senders:update']({ id: sender.id, delayMs: 60_000 });
+      ids.push((await app.handlers['sends:start'](await choices(sender.id, PEOPLE))).id);
+      await vi.waitFor(() => {
+        expect(delivered).toHaveLength(n);
+      });
+    }
+    app.services.sends.pauseAll('sleep');
+    for (const id of ids) await until(id, (found) => found.pauseReason === 'sleep');
+
+    const second = ids[1] ?? '';
+    const waking = app.services.sends.wake();
+    await app.handlers[`sends:${what}`]({ id: second });
+    await waking;
+    await vi.waitFor(() => {
+      expect(delivered).toHaveLength(3);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(await record(second)).toMatchObject(
+      what === 'stop' ? { status: 'stopped' } : { status: 'paused', pauseReason: 'user' },
+    );
+    expect(delivered).toHaveLength(3);
+    await app.handlers['sends:stop']({ id: ids[0] ?? '' });
+  });
+});
+
+describe('paused by something else as the computer went to sleep', () => {
+  it('is not started again by waking', async () => {
+    const { sender } = await newAccount();
+    await app.handlers['senders:update']({ id: sender.id, delayMs: 60_000 });
+    const send = await app.handlers['sends:start'](await choices(sender.id, PEOPLE));
+    await vi.waitFor(() => {
+      expect(delivered).toHaveLength(1);
+    });
+    app.services.sends.pauseAll('sleep');
+    await until(send.id, (found) => found.pauseReason === 'sleep');
+    // As when its sign-in was refused at that very moment.
+    await repos.sends.setStatus(send.id, 'paused', 'auth');
+    await app.services.sends.wake();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(await record(send.id)).toMatchObject({ status: 'paused', pauseReason: 'auth' });
+    expect(delivered).toHaveLength(1);
+  });
+
+  it('carries on when its last email took until after waking', async () => {
+    const { sender } = await newAccount();
+    await app.handlers['senders:update']({ id: sender.id, delayMs: 60_000 });
+    const send = await app.handlers['sends:start'](await choices(sender.id, PEOPLE));
+    await vi.waitFor(() => {
+      expect(delivered).toHaveLength(1);
+    });
+    app.services.sends.pauseAll('sleep');
+    await app.services.sends.wake();
+    await vi.waitFor(() => {
+      expect(delivered).toHaveLength(2);
+    });
+    await app.handlers['sends:stop']({ id: send.id });
+  });
+});
+
 describe('one send per email account', () => {
   /** A send that is going out slowly on the account, started by hand. */
   async function busyAccount() {
@@ -890,6 +973,22 @@ describe('quitting', () => {
     await look();
     await settle();
     expect(sentTo()).toEqual(PEOPLE);
+  });
+
+  it('is held tomorrow if the sender got another address, also when it was started by hand', async () => {
+    const { sender, account } = await newAccount();
+    await repos.accounts.update(account.id, { dailyLimit: 1 });
+    const send = await app.handlers['sends:start']({
+      ...(await choices(sender.id, PEOPLE)),
+      carryOn: true,
+    });
+    await vi.waitFor(async () => {
+      expect((await record(send.id)).scheduledFor).not.toBeNull();
+    });
+    await repos.senders.update(sender.id, { fromAddress: 'someone.else@example.com' });
+    await at(Date.parse((await record(send.id)).scheduledFor ?? ''));
+    expect(await record(send.id)).toMatchObject({ status: 'paused', pauseReason: 'changed' });
+    expect(delivered).toHaveLength(1);
   });
 
   it('counts as sending until carrying on tomorrow is saved', async () => {

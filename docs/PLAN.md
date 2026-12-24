@@ -237,6 +237,7 @@ Every major choice gets a short **Architecture Decision Record** in `docs/adr/` 
 - **Preload:** exposes a small, typed API through `contextBridge`. No business logic.
 - **Main:** owns the database, secrets, files, template compilation and orchestration. Every IPC request is validated with zod and authorized. Is the requested file one the user picked in a dialog? Does the entity exist?
 - **Utility process (sending engine):** long-running sends run in `utilityProcess` so the UI never freezes and a crash can't corrupt UI state. It communicates with main over a typed message port.
+- **Utility process (reading files):** each Word file and spreadsheet is read in a process of its own, ended after a minute, so a harmful file can't hold up the app.
 
 ### 6.3 Repository layout (pnpm workspace, repository root)
 
@@ -246,6 +247,7 @@ apps/desktop/
   src/preload/       # contextBridge API
   src/renderer/      # React app: routes/, features/<feature>/, components/, theme/
   src/sending/       # utility-process entry for the sending engine
+  src/reader/        # utility-process entry for reading Word files and spreadsheets
   resources/         # icons, bundled help, sample spreadsheet
   e2e/               # Playwright tests
 packages/
@@ -686,7 +688,7 @@ Estimates assume one developer working with AI assistance; they're rough and get
   Still to do: the first by-hand screen-reader pass (owner), and opt-in crash reporting (D7, needs a Sentry project). Updates are handled by the Microsoft Store on Windows and by a new-version notice on macOS (D10, Phase 6).
 
 - **Phase 6 (in progress):** done so far:
-  - Releases: pushing a version tag (`v1.2.3`) builds the installers on all three systems and attaches them, with `.sha256` checksums, to a draft GitHub Release that is published by hand. The tag must match the app's version.
+  - Releases: pushing a version tag (`v1.2.3`) builds the installers on all three systems and attaches them, with `.sha256` checksums, to a draft GitHub Release that is published by hand. The tag must match the app's version and be on `main`.
   - macOS builds for Apple silicon and Intel, signed ad-hoc (D10), checked with `codesign --verify` in CI; the app icon; and [docs/install.md](install.md), which shows how to open the unsigned downloads on each system.
   - Security review before beta ([security/review-1.0.md](security/review-1.0.md)): every threat-model control checked in code and tests, no high or critical findings; the threat model updated for D10; an SBOM (SPDX) attached to each release.
   - New-version notice: once a day (and on "Check now" in Settings → About) Postloom reads GitHub's release list and, if a newer version is out, shows a quiet note in the sidebar that opens its download page. Pre-releases are offered only to people on one; Store installs are left to the Store; it can be turned off, and it never downloads anything itself.

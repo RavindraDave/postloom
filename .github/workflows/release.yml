@@ -22,6 +22,16 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # Only code that went through review: a tag can point at any commit.
+      - name: The tag is on main
+        run: |
+          if ! git merge-base --is-ancestor "${GITHUB_SHA}" origin/main; then
+            echo "::error::${GITHUB_REF_NAME} is not on the main branch. Merge it first, then tag main."
+            exit 1
+          fi
       - name: The tag matches the app's version
         run: |
           version="$(node -p "require('./apps/desktop/package.json').version")"
@@ -38,8 +48,9 @@ jobs:
           --title "Postloom ${GITHUB_REF_NAME#v}"
           --notes-file docs/release-notes-template.md
           --prerelease=${{ contains(github.ref_name, '-') }}
-      # What went into this version: every package and its licence (SPDX), from
-      # GitHub's dependency graph of the tagged commit's lockfile.
+      # What goes into Postloom: every package and its licence (SPDX), from GitHub's
+      # dependency graph. The graph follows main, not the tag: tag main's newest
+      # commit, or this can list later versions than the installers hold.
       - name: Attach the software bill of materials (SBOM)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -56,8 +67,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    # Everyone's build code runs here, so it can't change the release: `attach` does that.
     permissions:
-      contents: write
+      contents: read
     env:
       # No Developer ID: macOS builds are signed ad-hoc only (D10).
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -66,6 +78,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -104,18 +118,43 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      - name: Checksums
-        working-directory: apps/desktop/release
+      - name: Keep the installers for the release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers-${{ runner.os }}
+          path: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.zip
+            apps/desktop/release/*.AppImage
+            apps/desktop/release/*.deb
+          if-no-files-found: error
+          retention-days: 7
+
+  # The only job after the draft that can change the release. It runs no code
+  # from the project or its packages.
+  attach:
+    name: Attach the installers
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Fetch the installers
         run: |
-          for file in *.exe *.dmg *.zip *.AppImage *.deb; do
-            [ -f "$file" ] || continue
-            node -e "const c=require('node:crypto'),f=require('node:fs');const n=process.argv[1];console.log(c.createHash('sha256').update(f.readFileSync(n)).digest('hex')+'  '+n)" "$file" > "$file.sha256"
+          for os in Windows macOS Linux; do
+            gh run download "${GITHUB_RUN_ID}" --name "installers-${os}" --dir installers
+          done
+      - name: Checksums
+        working-directory: installers
+        run: |
+          for file in *; do
+            sha256sum "$file" > "$file.sha256"
           done
       - name: Attach to the draft release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        working-directory: apps/desktop/release
-        run: |
-          shopt -s nullglob
-          gh release upload "${GITHUB_REF_NAME}" --clobber \
-            *.exe *.dmg *.zip *.AppImage *.deb *.sha256
+        working-directory: installers
+        run: gh release upload "${GITHUB_REF_NAME}" --clobber -- *

@@ -1,10 +1,14 @@
 import { AppError } from '@postloom/core';
 import type { Repositories } from '@postloom/db';
 import { MAX_IMAGE_WIDTH } from '@postloom/editor';
-import mammoth from 'mammoth';
-import { open, realpath } from 'node:fs/promises';
-import { basename, dirname, extname, isAbsolute, relative, resolve } from 'node:path';
+import { constants } from 'node:fs';
+import { lstat, open, realpath, stat } from 'node:fs/promises';
+import * as nodePath from 'node:path';
+import { basename, dirname, extname, join, relative, sep } from 'node:path';
+import { MAX_PICTURES_TRIED, type WordContent } from '../reader/word';
+import { inProcessReader, type FileReader } from './file-reader';
 import { prepareImage, type ImageCodec } from './images';
+import { isNetworkPath } from './network-paths';
 
 /** HTML emails are small; anything bigger is almost certainly not one. */
 export const MAX_HTML_FILE_BYTES = 2 * 1024 * 1024;
@@ -25,6 +29,8 @@ export interface ImportedFile {
 interface ImportDeps {
   repos: Repositories;
   codec: ImageCodec;
+  /** Reads Word files; the app does it in a process of its own. */
+  reader?: FileReader;
 }
 
 /**
@@ -42,7 +48,11 @@ export async function importDocumentFile(path: string, deps: ImportDeps): Promis
   if (extension === '.docx') {
     const bytes = await readCapped(path, MAX_WORD_FILE_BYTES);
     if (!bytes) throw new AppError({ code: 'VALIDATION_FAILED', messageKey: 'errors.wordTooBig' });
-    return { name, kind: 'docx', ...(await wordToHtml(bytes, deps)) };
+    return {
+      name,
+      kind: 'docx',
+      ...(await keepWordPictures(await (deps.reader ?? inProcessReader).word(bytes), deps)),
+    };
   }
   const bytes = await readCapped(path, MAX_HTML_FILE_BYTES);
   if (!bytes) throw new AppError({ code: 'VALIDATION_FAILED', messageKey: 'errors.htmlTooBig' });
@@ -79,32 +89,36 @@ async function storePicture(
   }
 }
 
-async function wordToHtml(
-  buffer: Buffer,
+/** The HTML from a Word file with its pictures stored, or left out when they can't be used. */
+async function keepWordPictures(
+  { html, pictures }: WordContent,
   deps: ImportDeps,
 ): Promise<{ html: string; assetIds: string[] }> {
-  const assetIds: string[] = [];
-  const result = await mammoth.convertToHtml(
-    { buffer },
-    {
-      convertImage: mammoth.images.imgElement(async (image) => {
-        if (assetIds.length >= MAX_IMPORTED_PICTURES) return { src: '' };
-        const stored = await storePicture(await image.readAsBuffer(), 'Word picture', deps);
-        if (!stored) return { src: '' };
-        assetIds.push(stored.id);
-        return {
-          src: '',
-          'data-asset': stored.id,
-          width: String(stored.width),
-          // mammoth adds the picture's alt text from Word itself.
-        };
+  const stored: ({ id: string; width: number } | null)[] = [];
+  let kept = 0;
+  for (const picture of pictures) {
+    if (kept >= MAX_IMPORTED_PICTURES) break;
+    const result = await storePicture(picture, 'Word picture', deps);
+    if (result) kept += 1;
+    stored.push(result);
+  }
+  return {
+    // The alt text stays as Word had it.
+    html: html.replace(IMG_TAG, (tag) =>
+      tag.replace(WORD_PICTURE, (_, number: string) => {
+        const picture = stored[Number(number)];
+        return picture
+          ? `src="" data-asset="${picture.id}" width="${String(picture.width)}"`
+          : 'src=""';
       }),
-    },
-  );
-  return { html: result.value, assetIds: [...new Set(assetIds)] };
+    ),
+    assetIds: [...new Set(stored.flatMap((picture) => (picture ? [picture.id] : [])))],
+  };
 }
 
-const IMG_TAG = /<img\b[^>]*>/gi;
+const WORD_PICTURE = /src="postloom-picture:(\d+)"/;
+// Stops at the next "<" as well, so a file full of unfinished tags is still read in one pass.
+const IMG_TAG = /<img\b[^<>]*>/gi;
 const SRC = /\bsrc\s*=\s*(["'])(.*?)\1/i;
 const ALT = /\balt\s*=\s*(["'])(.*?)\1/i;
 const DATA_URL = /^data:image\/(?:png|jpe?g);base64,([A-Za-z0-9+/=\s]+)$/i;
@@ -123,10 +137,14 @@ async function keepHtmlPictures(
   const assetIds: string[] = [];
   const replacements = new Map<string, string>();
   const root = await realpath(folder);
+  let tried = 0;
 
   for (const tag of new Set(html.match(IMG_TAG) ?? [])) {
-    if (assetIds.length >= MAX_IMPORTED_PICTURES) break;
+    if (assetIds.length >= MAX_IMPORTED_PICTURES || tried >= MAX_PICTURES_TRIED) break;
     const src = SRC.exec(tag)?.[2]?.trim() ?? '';
+    // Web pictures stay as they are and don't count.
+    if (/^https?:/i.test(src)) continue;
+    tried += 1;
     const bytes = await pictureBytes(src, root);
     if (!bytes) continue;
     const stored = await storePicture(bytes, basename(src).slice(0, 60) || 'Picture', deps);
@@ -144,21 +162,68 @@ async function keepHtmlPictures(
   };
 }
 
+/**
+ * Where a picture named in an HTML email would be, or null when that isn't
+ * inside the email's own folder. Decided from the text alone, after decoding:
+ * on Windows, only looking for `\\server\picture.png` (which can be written
+ * `%5C%5Cserver…`) already hands that server the person's sign-in.
+ */
+export function pictureFilePath(
+  src: string,
+  root: string,
+  path: nodePath.PlatformPath = nodePath,
+): string | null {
+  let name: string;
+  try {
+    name = decodeURIComponent(src.split(/[?#]/)[0] ?? '');
+  } catch {
+    return null; // Not a real address.
+  }
+  // No web addresses, no absolute paths, no way out of the folder.
+  if (/^[a-z][a-z0-9+.-]*:/i.test(name) || isNetworkPath(name) || path.isAbsolute(name))
+    return null;
+  if (!PICTURE_FILE.test(name)) return null;
+  const wanted = path.resolve(root, name);
+  const inside = path.relative(root, wanted);
+  return inside.startsWith('..') || path.isAbsolute(inside) ? null : wanted;
+}
+
 async function pictureBytes(src: string, root: string): Promise<Uint8Array | null> {
   const embedded = DATA_URL.exec(src);
   if (embedded?.[1]) return Buffer.from(embedded[1].replace(/\s+/g, ''), 'base64');
 
-  // A file next to the email: no web addresses, no absolute paths, no way out of the folder.
-  if (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('//') || isAbsolute(src)) return null;
-  const path = decodeURIComponent(src.split(/[?#]/)[0] ?? '');
-  if (!PICTURE_FILE.test(path)) return null;
+  const wanted = pictureFilePath(src, root);
+  if (!wanted) return null;
   try {
-    const real = await realpath(resolve(root, path));
-    const inside = relative(root, real);
-    if (inside.startsWith('..') || isAbsolute(inside)) return null;
-    return await readCapped(real, 20 * 1024 * 1024);
+    // Looked at one step at a time and never followed: a shortcut that came with
+    // the email could lead out of its folder, or to someone else's server.
+    let step = root;
+    for (const part of relative(root, wanted).split(sep)) {
+      step = join(step, part);
+      if ((await lstat(step)).isSymbolicLink()) return null;
+    }
+    return await readInside(root, wanted, 20 * 1024 * 1024);
   } catch {
     return null;
+  }
+}
+
+/** Reads a file, or gives null when what was opened isn't inside `root` after all. */
+async function readInside(root: string, path: string, max: number): Promise<Buffer | null> {
+  const noShortcut = (constants.O_NOFOLLOW as number | undefined) ?? 0;
+  const file = await open(path, constants.O_RDONLY | noShortcut);
+  try {
+    // Looked up again now that it's open: a folder may have been swapped in between.
+    const real = await realpath(path);
+    if (relative(root, real).startsWith('..') || nodePath.isAbsolute(relative(root, real)))
+      return null;
+    const opened = await file.stat({ bigint: true });
+    const there = await stat(real, { bigint: true });
+    if (opened.dev !== there.dev || opened.ino !== there.ino || opened.size > BigInt(max))
+      return null;
+    return await file.readFile();
+  } finally {
+    await file.close();
   }
 }
 

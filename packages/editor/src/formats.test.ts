@@ -61,3 +61,14 @@ describe('formatDetail', () => {
     ).toEqual({ 'Due Date': '1 October 2026', Amount: '₹12,400', 'First Name': 'Rahul' });
   });
 });
+
+describe('columns named like something built in', () => {
+  it('leaves their values alone', () => {
+    const values = { constructor: 'Asha Ltd', toString: '12', Amount: '1200' };
+    expect({ ...formatValues(values, { Amount: 'number' }) }).toEqual({
+      constructor: 'Asha Ltd',
+      toString: '12',
+      Amount: '1,200',
+    });
+  });
+});

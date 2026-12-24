@@ -130,6 +130,7 @@ export default tseslint.config(
       'apps/desktop/src/main/**/*.ts',
       'apps/desktop/src/preload/**/*.ts',
       'apps/desktop/src/sender/**/*.ts',
+      'apps/desktop/src/reader/**/*.ts',
       'packages/email/**/*.ts',
       'packages/recipients/**/*.ts',
       'packages/sending/**/*.ts',

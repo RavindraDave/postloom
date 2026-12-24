@@ -77,6 +77,10 @@ test('sends each person their own files, then saves a report from History', asyn
   await expect(
     page.getByText(/Some files come from a folder you haven't used before/),
   ).toBeVisible();
+  await expect(page.getByRole('group', { name: "Folders you haven't used before" })).toContainText(
+    'postloom-brochures-',
+  );
+  await expectAccessible(page, 'the check step, with a new folder');
   await page.getByRole('button', { name: 'These are fine, trust these folders' }).click();
   await expect(page.getByText(/Some files come from a folder/)).toBeHidden();
   await expect(page.getByText(/^With 3 attached files/)).toBeVisible();

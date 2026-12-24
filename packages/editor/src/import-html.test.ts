@@ -111,4 +111,14 @@ describe('importing an HTML email', () => {
     // The same markup in an HTML email reads as layout.
     expect(importHtml(word).needsDesign).toBe(false);
   });
+
+  it('finds details with spaces around the name, and is quick on endless spaces', () => {
+    expect(importHtml('<p>Dear {{  First Name  }}, «Company »</p>').details).toEqual([
+      'First Name',
+      'Company',
+    ]);
+    const started = performance.now();
+    importHtml(`<p>{{${' '.repeat(60_000)}</p>`);
+    expect(performance.now() - started).toBeLessThan(3_000);
+  });
 });

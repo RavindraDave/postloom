@@ -17,7 +17,13 @@ import {
 } from '@postloom/editor';
 import { compileMjml, sendEmail, verifySmtpAccount, type SmtpAccountConfig } from '@postloom/email';
 import { saveSenderBrand, senderBrand } from './brand';
-import { accountDailyLimit, confirmLimit, forgetLimitConfirmation, limitConfirmed } from './limits';
+import {
+  accountDailyLimit,
+  confirmLimit,
+  forgetLimitConfirmation,
+  limitConfirmed,
+  sendTest,
+} from './limits';
 import { appSendingDefaults } from './preferences';
 import type { IpcHandlers } from './ipc-router';
 import {
@@ -126,6 +132,12 @@ export async function loadSmtpConfig(
   const cipher = await repos.accounts.getSecret(account.id);
   if (!cipher) {
     throw new AppError({ code: 'EMAIL_AUTH_FAILED', messageKey: 'errors.passwordMissing' });
+  }
+  // The account may have been changed or signed in to since it was read: what is
+  // saved now must never go to where it used to connect.
+  const current = await repos.accounts.get(account.id);
+  if (current.auth !== 'password' || current.host !== account.host) {
+    throw new AppError({ code: 'EMAIL_AUTH_FAILED', messageKey: 'errors.accountChangedMeanwhile' });
   }
   const password = vault.decrypt(cipher);
   return {
@@ -263,13 +275,11 @@ export function createAccountHandlers({
         password,
         extraCa,
       });
-      const account = await repos.accounts.create({
-        ...input,
-        username,
-        dailyLimit: dailyLimit ?? null,
-        delayMs: delayMs ?? null,
-      });
-      await repos.accounts.setSecret(account.id, vault.encrypt(password));
+      const secret = vault.encrypt(password);
+      const account = await repos.accounts.create(
+        { ...input, username, dailyLimit: dailyLimit ?? null, delayMs: delayMs ?? null },
+        secret,
+      );
       await repos.accounts.recordTest(account.id, true);
       return accountInfo(account.id);
     },
@@ -333,8 +343,18 @@ export function createAccountHandlers({
           extraCa,
         });
       }
-      await repos.accounts.update(id, changes);
-      if (password !== undefined) await repos.accounts.setSecret(id, vault.encrypt(password));
+      // Encrypted first: if the keychain refuses, nothing changes, and the old
+      // password never ends up saved for the new server.
+      const newSecret = password === undefined ? undefined : vault.encrypt(password);
+      // Checking with the server takes seconds. If the account was signed in or
+      // moved meanwhile, saving would pair one server with the other's sign-in.
+      if (!(await repos.accounts.updateIf(id, changes, newSecret, current))) {
+        await repos.accounts.get(id); // Says so when it was deleted.
+        throw new AppError({
+          code: 'VALIDATION_FAILED',
+          messageKey: 'errors.accountChangedMeanwhile',
+        });
+      }
       if (connectionChanged) await repos.accounts.recordTest(id, true);
       if (aboveProvider && confirmLimitAboveProvider && presetLimit !== null) {
         await confirmLimit(repos, id, changes.dailyLimit ?? 0, presetLimit);
@@ -398,22 +418,26 @@ export function createAccountHandlers({
         via: provider === 'google' ? 'gmail-api' : 'smtp',
         extraCa,
       });
+      // Encrypted first, and saved together with the connection it belongs to.
+      const secret = vault.encrypt(signedIn.refreshToken);
       const account = existing
-        ? await repos.accounts.update(existing.id, {
-            ...connection,
-            auth: provider,
-            address: signedIn.email,
-          })
-        : await repos.accounts.create({
-            ...connection,
-            auth: provider,
-            name: name?.trim() || signedIn.email,
-            username: signedIn.email,
-            address: signedIn.email,
-            dailyLimit: null,
-            delayMs: null,
-          });
-      await repos.accounts.setSecret(account.id, vault.encrypt(signedIn.refreshToken));
+        ? await repos.accounts.update(
+            existing.id,
+            { ...connection, auth: provider, address: signedIn.email },
+            secret,
+          )
+        : await repos.accounts.create(
+            {
+              ...connection,
+              auth: provider,
+              name: name?.trim() || signedIn.email,
+              username: signedIn.email,
+              address: signedIn.email,
+              dailyLimit: null,
+              delayMs: null,
+            },
+            secret,
+          );
       tokens.remember(account.id, access);
       await repos.accounts.recordTest(account.id, true);
       return accountInfo(account.id);
@@ -449,13 +473,15 @@ export function createAccountHandlers({
       // The account's own address: its sign-in name may be a word like "apikey".
       const recipient = to ?? account.address;
       const { html, text } = await compileMjml(writeDocumentToMjml(TEST_EMAIL));
-      await smtp.send(await savedConfig(account), {
-        from: { name: 'Postloom', address: account.address },
-        to: [recipient],
-        subject: 'Postloom test email',
-        html,
-        text,
-      });
+      await sendTest(repos, account, async () =>
+        smtp.send(await savedConfig(account), {
+          from: { name: 'Postloom', address: account.address },
+          to: [recipient],
+          subject: 'Postloom test email',
+          html,
+          text,
+        }),
+      );
       await repos.accounts.recordTest(id, true);
       return { sentTo: recipient };
     },

@@ -15,7 +15,7 @@ export function createEngineStore(
   return {
     nextPending: () => sends.nextPending(sendId),
     claim: (id) => sends.claim(id),
-    markSent: (id, messageId) => sends.markSent(id, messageId),
+    markSent: (id, messageId, note) => sends.markSent(id, messageId, note),
     markFailed: (id, code) => sends.markFailed(id, code),
     markUncertain: (id, code) => sends.markUncertain(id, code),
     release: (id) => sends.release(id),

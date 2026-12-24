@@ -39,6 +39,7 @@ const REASON_WORDS: Record<string, string> = {
   attachmentMissing: 'A file to attach had gone',
   attachmentBlocked: 'A file to attach was a private file',
   attachmentTooBig: 'The attachments were too big for one email',
+  attachmentMoved: 'A file to attach was replaced by a shortcut to another file',
   interrupted: 'Postloom closed while sending',
   uncertainSkipped: 'Skipped: may or may not have been sent',
   doNotEmail: 'On the "Do not email" list',
@@ -55,6 +56,20 @@ export function reasonWords(errorCode: string | null): string {
   return detail ? `${words} (${detail})` : words;
 }
 
+/** The addresses the server refused when it took the email for others in the same row. */
+export function refusedAddresses(person: SendRecipient): string[] {
+  const [code, places = ''] = (person.errorCode ?? '').split(':');
+  if (person.status !== 'sent' || code !== 'partly') return [];
+  const all = [...person.to, ...person.cc, ...person.bcc];
+  return places.split(',').flatMap((place) => all[Number(place) - 1] ?? []);
+}
+
+function whyFor(person: SendRecipient): string {
+  if (person.status !== 'sent') return reasonWords(person.errorCode);
+  const refused = refusedAddresses(person);
+  return refused.length > 0 ? `Refused for ${refused.join('; ')}` : '';
+}
+
 /** Everyone in a send, one row each: what happened and why. */
 export function buildReport(people: SendRecipient[]): string {
   return toCsv([
@@ -65,7 +80,7 @@ export function buildReport(people: SendRecipient[]): string {
       person.cc.join('; '),
       person.bcc.join('; '),
       STATUS_WORDS[person.status],
-      person.status === 'sent' ? '' : reasonWords(person.errorCode),
+      whyFor(person),
       person.status === 'sent' ? person.updatedAt : '',
       person.messageId ?? '',
     ]),

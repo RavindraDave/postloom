@@ -1,5 +1,14 @@
 import { MAX_ATTACHMENT_BYTES } from '@postloom/core';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  truncateSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -7,7 +16,8 @@ import { BuildError, readAttachments } from './attachments';
 
 let dir: string;
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'postloom-attach-'));
+  // Real, as the Check step stores them (a temp folder may itself be a shortcut).
+  dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'postloom-attach-')));
 });
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
@@ -43,8 +53,27 @@ describe('reading attachments at send time', () => {
     mkdirSync(join(dir, '.ssh'));
     writeFileSync(join(dir, '.ssh', 'id_rsa'), 'secret');
     symlinkSync(join(dir, '.ssh', 'id_rsa'), join(dir, 'invoice.pdf'));
-    expect(await failure([join(dir, 'invoice.pdf')])).toBe('attachmentBlocked');
+    // The shortcut isn't even followed.
+    expect(await failure([join(dir, 'invoice.pdf')])).toBe('attachmentMoved');
     expect(await failure([join(dir, '.ssh', 'id_rsa')])).toBe('attachmentBlocked');
+  });
+
+  it('refuses a file replaced by a shortcut since the check, wherever it leads', async () => {
+    mkdirSync(join(dir, 'invoices'));
+    mkdirSync(join(dir, 'private'));
+    writeFileSync(join(dir, 'invoices', '1.pdf'), 'invoice');
+    writeFileSync(join(dir, 'private', '1.pdf'), 'salaries');
+    const checked = join(dir, 'invoices', '1.pdf');
+    expect(await failure([checked])).toBe('no error');
+
+    rmSync(checked);
+    symlinkSync(join(dir, 'private', '1.pdf'), checked);
+    expect(await failure([checked])).toBe('attachmentMoved');
+
+    // The same when its folder is what was replaced.
+    renameSync(join(dir, 'invoices'), join(dir, 'old'));
+    symlinkSync(join(dir, 'private'), join(dir, 'invoices'), 'junction');
+    expect(await failure([checked])).toBe('attachmentMoved');
   });
 
   it('refuses attachments too big for one email', async () => {

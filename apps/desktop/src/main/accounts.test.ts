@@ -156,6 +156,29 @@ describe('email accounts', () => {
     expect(send.mock.calls[1]?.[1].to).toEqual(['friend@example.com']);
   });
 
+  it('keeps to the daily limit when many test emails are asked for at once', async () => {
+    const { id } = await handlers['accounts:create'](gmail);
+    await handlers['accounts:update']({ id, dailyLimit: 2 });
+    const asked = Array.from({ length: 6 }, () => handlers['accounts:sendTestEmail']({ id }));
+    const results = await Promise.allSettled(asked);
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(2);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('counts test emails towards the daily limit, and stops at it', async () => {
+    const { id } = await handlers['accounts:create'](gmail);
+    await handlers['accounts:update']({ id, dailyLimit: 2 });
+    await handlers['accounts:sendTestEmail']({ id });
+    send.mockRejectedValueOnce(new Error('refused'));
+    await expect(handlers['accounts:sendTestEmail']({ id })).rejects.toThrow();
+    // The refused one didn't count.
+    await handlers['accounts:sendTestEmail']({ id });
+    await expect(handlers['accounts:sendTestEmail']({ id })).rejects.toMatchObject({
+      messageKey: 'errors.testOverDailyLimit',
+    });
+    expect(send).toHaveBeenCalledTimes(3);
+  });
+
   it('keeps the sending address apart from a sign-in name like "apikey"', async () => {
     const account = await handlers['accounts:create']({
       name: 'Newsletters',
@@ -265,6 +288,44 @@ describe('email accounts', () => {
       verify.mockClear();
       await handlers['accounts:update']({ id, host: 'SMTP.Elsewhere.Example', name: 'Same' });
       expect(verify).not.toHaveBeenCalled();
+    });
+
+    it('changes nothing when the account was signed in while the server was being checked', async () => {
+      const { id } = await handlers['accounts:create'](gmail);
+      verify.mockImplementationOnce(async () => {
+        // Signing in with Microsoft finishes in the meantime.
+        await repos.accounts.update(id, { auth: 'microsoft', host: 'smtp.office365.com' });
+      });
+      await expect(
+        handlers['accounts:update']({ id, host: 'smtp.elsewhere.example', password: 'new' }),
+      ).rejects.toMatchObject({ messageKey: 'errors.accountChangedMeanwhile' });
+      expect(await repos.accounts.get(id)).toMatchObject({
+        auth: 'microsoft',
+        host: 'smtp.office365.com',
+      });
+    });
+
+    it('changes nothing when the keychain refuses the new password', async () => {
+      const { id } = await handlers['accounts:create'](gmail);
+      const locked = createAccountHandlers({
+        repos,
+        vault: {
+          ...fakeVault(),
+          encrypt: () => {
+            throw new AppError({ code: 'UNEXPECTED', messageKey: 'errors.secretsUnavailable' });
+          },
+        },
+        smtp: { verify, send },
+      });
+      await expect(
+        locked['accounts:update']({ id, host: 'smtp.elsewhere.example', password: 'new one' }),
+      ).rejects.toMatchObject({ messageKey: 'errors.secretsUnavailable' });
+      // The old password is still only paired with the server it was saved for.
+      expect((await repos.accounts.get(id)).host).toBe('smtp.gmail.com');
+      await expect(locked['accounts:create']({ ...gmail, name: 'Another' })).rejects.toMatchObject({
+        messageKey: 'errors.secretsUnavailable',
+      });
+      expect(await repos.accounts.list()).toHaveLength(1);
     });
 
     it('checks a new sign-in name on the same server with the saved password', async () => {
@@ -402,6 +463,22 @@ describe('email accounts', () => {
       const edited = await handlers['accounts:update']({ id, dailyLimit: 20_000 });
       expect(edited).toMatchObject({ dailyLimit: 20_000, limitAboveProviderConfirmed: false });
     });
+  });
+
+  it('never sends what is saved now to a server the account has just moved away from', async () => {
+    const account = await handlers['accounts:create'](gmail);
+    verify.mockClear();
+    const getSecret = repos.accounts.getSecret.bind(repos.accounts);
+    vi.spyOn(repos.accounts, 'getSecret').mockImplementation(async (id) => {
+      await repos.accounts.update(
+        id,
+        { host: 'smtp.new.example.com' },
+        new TextEncoder().encode('sealed:for the new server'),
+      );
+      return getSecret(id);
+    });
+    await handlers['accounts:test']({ id: account.id }).catch(() => undefined);
+    expect(verify).not.toHaveBeenCalled();
   });
 
   it('explains when the saved password is missing', async () => {
