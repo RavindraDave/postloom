@@ -13,7 +13,7 @@ const FOLLOW_UP = {
   sentAt: '2026-09-25T09:00:00.000Z',
 };
 
-it('starts with everyone, and takes out who replied on every row they are on', async () => {
+it('starts with everyone, and takes out who replied, in the check and the preview', async () => {
   const api = mockApi();
   renderWithProviders(<SendPage />, { route: '/send?followUp=send1&template=t1' });
   const asha = await screen.findByRole('checkbox', { name: 'asha@example.com' });
@@ -32,11 +32,16 @@ it('starts with everyone, and takes out who replied on every row they are on', a
   await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
   await waitFor(() => {
     expect(api.recipients.check).toHaveBeenCalledWith(
-      expect.objectContaining({ skipRows: [2, 5], senderId: 's1' }),
+      expect.objectContaining({ leaveOut: ['asha@example.com'], skipRows: [], senderId: 's1' }),
     );
   });
   // "Put them back" is for rows left out in the check, never for people who replied.
   await screen.findByRole('button', { name: "Send this person's email to me" });
+  await waitFor(() => {
+    expect(api.recipients.row).toHaveBeenCalledWith(
+      expect.objectContaining({ leaveOut: ['asha@example.com'] }),
+    );
+  });
   expect(screen.queryByRole('button', { name: /^Put back/ })).not.toBeInTheDocument();
 });
 
@@ -56,7 +61,6 @@ it('finds someone in a long list, showing part of it at a time', async () => {
         ok({
           ...FOLLOW_UP,
           people: Array.from({ length: 150 }, (_, index) => ({
-            rows: [index + 2],
             to: `p${String(index)}@example.com`,
             details: '',
           })),

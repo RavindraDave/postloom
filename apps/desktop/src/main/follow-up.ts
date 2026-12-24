@@ -1,4 +1,4 @@
-import { AppError } from '@postloom/core';
+import { AppError, normaliseEmail } from '@postloom/core';
 import type { SendRecipient, SendRecord } from '@postloom/db';
 import { splitAddresses, type ColumnMapping, type RecipientTable } from '@postloom/recipients';
 import { notReachedAddresses } from './report';
@@ -7,10 +7,17 @@ import { notReachedAddresses } from './report';
 const DETAILS_SHOWN = 2;
 const DETAIL_LENGTH = 60;
 
-/** The address columns a send used (see `createSend`); a damaged entry counts as none. */
-function columnsOf(send: SendRecord): Partial<Record<keyof ColumnMapping, unknown>> {
-  const mapping = send.mapping as { columns?: unknown } | null;
-  return typeof mapping?.columns === 'object' && mapping.columns !== null ? mapping.columns : {};
+/** Who one row's email goes to. */
+export interface Route {
+  to: string[];
+  cc: string[];
+  bcc: string[];
+}
+
+/** What `createSend` keeps about a send's list; sends from older versions lack `copies`. */
+interface KeptMapping {
+  columns?: Partial<ColumnMapping>;
+  copies?: { cc: string[]; bcc: string[] };
 }
 
 /**
@@ -19,36 +26,33 @@ function columnsOf(send: SendRecord): Partial<Record<keyof ColumnMapping, unknow
  * Left out: anyone it failed for, and anyone it may or may not have reached.
  */
 export function followUpList(send: SendRecord, people: SendRecipient[]) {
-  const used = columnsOf(send);
-  const name = (key: keyof ColumnMapping, otherwise: string) => {
-    const column = used[key];
-    return typeof column === 'string' && column ? column : otherwise;
-  };
-  const to = name('to', 'Email');
-  const cc = typeof used.cc === 'string' && used.cc ? used.cc : null;
-  const bcc = typeof used.bcc === 'string' && used.bcc ? used.bcc : null;
+  const { columns = {}, copies } = (send.mapping ?? {}) as KeptMapping;
 
   const reached = people.flatMap((person) => {
     if (person.status !== 'sent') return [];
     const missed = new Set(notReachedAddresses(person));
     const got = (address: string) => !missed.has(address);
-    const main = person.to.filter(got);
-    if (main.length === 0) return [];
-    // Only copies from the list itself: the sender's own are added again when sending.
-    const copies = (column: string | null, sent: string[]) => {
-      const listed = new Set(column ? splitAddresses(person.values[column] ?? '').valid : []);
-      return sent.filter((address) => got(address) && listed.has(address)).join('; ');
+    const to = person.to.filter(got);
+    if (to.length === 0) return [];
+    // Not the copies the sender always adds: those are worked out afresh when sending.
+    const listed = (column: string | null | undefined, sent: string[], added: string[] = []) => {
+      const typed = splitAddresses(column ? (person.values[column] ?? '') : '').valid;
+      return sent.filter(
+        (address) => got(address) && (typed.includes(address) || !added.includes(address)),
+      );
     };
-    const values = {
-      ...person.values,
-      ...(cc && { [cc]: copies(cc, person.cc) }),
-      ...(bcc && { [bcc]: copies(bcc, person.bcc) }),
-      [to]: main.join('; '),
+    const route: Route = {
+      to,
+      cc: listed(columns.cc, person.cc, copies?.cc),
+      bcc: listed(columns.bcc, person.bcc, copies?.bcc),
     };
-    return [{ rowNo: person.rowNo, to: main.join('; '), values: new Map(Object.entries(values)) }];
+    return [{ rowNo: person.rowNo, route, values: new Map(Object.entries(person.values)) }];
   });
+  if (reached.length === 0) {
+    throw new AppError({ code: 'VALIDATION_FAILED', messageKey: 'errors.followUpNobody' });
+  }
 
-  const headers = [...new Set([to, ...reached.flatMap((person) => [...person.values.keys()])])];
+  const headers = [...new Set(reached.flatMap((person) => [...person.values.keys()]))];
   const table: RecipientTable = {
     headers,
     rows: reached.map(({ rowNo, values }) => ({
@@ -57,32 +61,58 @@ export function followUpList(send: SendRecord, people: SendRecipient[]) {
     })),
   };
 
-  // Someone on two rows is one person to take out: they replied once.
-  const byAddress = new Map<string, { rows: number[]; to: string; details: string }>();
-  for (const person of reached) {
-    const known = byAddress.get(person.to);
-    if (known) {
-      known.rows.push(person.rowNo);
-      continue;
+  // One entry for each address, however many rows it is on: a person replies once.
+  const details = new Map<string, string>();
+  const addressColumns = [columns.to, columns.cc, columns.bcc];
+  for (const { route, values } of reached) {
+    for (const address of route.to) {
+      if (details.has(address)) continue;
+      const telling = headers
+        .filter((header) => !addressColumns.includes(header))
+        .map((header) => (values.get(header) ?? '').trim())
+        .filter((value) => value !== '' && value !== address);
+      details.set(
+        address,
+        [...new Set(telling)]
+          .slice(0, DETAILS_SHOWN)
+          .map((value) => value.slice(0, DETAIL_LENGTH))
+          .join(' · '),
+      );
     }
-    const details = headers
-      .filter((header) => header !== to && header !== cc && header !== bcc)
-      .map((header) => (person.values.get(header) ?? '').trim())
-      .filter((value) => value !== '' && value !== person.to);
-    byAddress.set(person.to, {
-      rows: [person.rowNo],
-      to: person.to,
-      details: [...new Set(details)]
-        .slice(0, DETAILS_SHOWN)
-        .map((value) => value.slice(0, DETAIL_LENGTH))
-        .join(' · '),
-    });
   }
 
-  if (reached.length === 0) {
-    throw new AppError({ code: 'VALIDATION_FAILED', messageKey: 'errors.followUpNobody' });
-  }
-  // Everyone left was sent to, so there is no "Send?" column to go by; files aren't sent again.
-  const mapping: ColumnMapping = { to, cc, bcc, enabled: null, attachments: null };
-  return { table, mapping, people: [...byAddress.values()] };
+  // Kept for a follow-up to this follow-up. Everyone here was sent to, so there is
+  // no "Send?" column to go by; and files aren't sent again.
+  const mapping: ColumnMapping = {
+    to: columns.to ?? 'Email',
+    cc: columns.cc ?? null,
+    bcc: columns.bcc ?? null,
+    enabled: null,
+    attachments: null,
+  };
+  return {
+    table,
+    mapping,
+    /** Who each row goes to, apart from its details: a detail can have an address column's name. */
+    routes: new Map(reached.map(({ rowNo, route }) => [rowNo, route])),
+    people: [...details].map(([to, about]) => ({ to, details: about })),
+  };
+}
+
+/**
+ * Takes people out of an email, wherever they are on it. With nobody left to
+ * write to, `out` is true and the row stays as it was, for the report.
+ */
+export function withoutPeople<T extends Route>(
+  recipient: T,
+  leaveOut: ReadonlySet<string>,
+): { recipient: T; out: boolean } {
+  const keep = (addresses: string[]) =>
+    addresses.filter((address) => !leaveOut.has(normaliseEmail(address)));
+  const to = keep(recipient.to);
+  if (to.length === 0 && recipient.to.length > 0) return { recipient, out: true };
+  return {
+    recipient: { ...recipient, to, cc: keep(recipient.cc), bcc: keep(recipient.bcc) },
+    out: false,
+  };
 }

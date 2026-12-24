@@ -69,8 +69,8 @@ function SendWizard({
   const [templateId, setTemplateId] = useState<string | null>(startTemplate);
   // A follow-up comes from whoever sent the first email, unless another is chosen.
   const [chosenSenderId, setChosenSenderId] = useState<string | null>(followUp?.senderId ?? null);
-  // People taken out of a follow-up, apart from rows left out in the check: "Put them back" is for those.
-  const [replied, setReplied] = useState<number[]>([]);
+  // Addresses taken out of a follow-up, apart from the rows left out in the check.
+  const [replied, setReplied] = useState<string[]>([]);
   const [skipRows, setSkipRows] = useState<number[]>([]);
   const [sendDuplicatesOnce, setSendDuplicatesOnce] = useState(false);
   const [tested, setTested] = useState(false);
@@ -97,13 +97,11 @@ function SendWizard({
           templateId,
           mapping: effectiveMapping,
           fieldMap: effectiveFieldMap,
+          ...(followUp && { leaveOut: replied }),
         }
       : null;
 
-  const allSkipped = [...replied, ...skipRows];
-  const everyoneOut = followUp?.people.every((person) =>
-    person.rows.some((row) => replied.includes(row)),
-  );
+  const everyoneOut = followUp !== null && replied.length === followUp.people.length;
 
   const current = STEPS.indexOf(step);
   const canContinue =
@@ -148,8 +146,8 @@ function SendWizard({
         <FollowUpStep
           followUp={followUp}
           leftOut={replied}
-          onLeftOut={(rows) => {
-            setReplied(rows);
+          onLeftOut={(addresses) => {
+            setReplied(addresses);
             setTested(false);
           }}
         />
@@ -210,7 +208,6 @@ function SendWizard({
           template={template.data}
           senders={senderList}
           skipRows={skipRows}
-          replied={replied}
           sendDuplicatesOnce={sendDuplicatesOnce}
           tested={tested}
           onSkipRows={setSkipRows}
@@ -229,7 +226,7 @@ function SendWizard({
 
       {step === 'send' && choices && senderId && (
         <ConfirmStep
-          check={{ ...choices, senderId, skipRows: allSkipped, sendDuplicatesOnce }}
+          check={{ ...choices, senderId, skipRows, sendDuplicatesOnce }}
           senderId={senderId}
           senders={senderList}
         />

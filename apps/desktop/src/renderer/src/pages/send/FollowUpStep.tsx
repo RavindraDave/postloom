@@ -28,16 +28,15 @@ export function FollowUpStep({
   onLeftOut,
 }: {
   followUp: FollowUp;
-  /** Rows of the people taken out. */
-  leftOut: number[];
-  onLeftOut: (rows: number[]) => void;
+  /** Addresses taken out. */
+  leftOut: string[];
+  onLeftOut: (addresses: string[]) => void;
 }) {
   const { t, i18n } = useTranslation();
   const [search, setSearch] = useState('');
   const [shown, setShown] = useState(SHOWN);
   const { people } = followUp;
   const out = new Set(leftOut);
-  const isOut = (person: FollowUp['people'][number]) => person.rows.some((row) => out.has(row));
   const typed = search.trim().toLowerCase();
   const found = people.filter((person) =>
     `${person.to} ${person.details}`.toLowerCase().includes(typed),
@@ -64,7 +63,7 @@ export function FollowUpStep({
           <Group justify="space-between">
             <Text fw={700} role="status">
               {t('send.followUp.chosen', {
-                count: people.filter((person) => !isOut(person)).length,
+                count: people.length - out.size,
                 total: people.length,
               })}
             </Text>
@@ -82,7 +81,7 @@ export function FollowUpStep({
                 size="xs"
                 variant="default"
                 onClick={() => {
-                  onLeftOut(people.flatMap((person) => person.rows));
+                  onLeftOut(people.map((person) => person.to));
                 }}
               >
                 {t('send.followUp.none')}
@@ -106,13 +105,13 @@ export function FollowUpStep({
             <Stack gap="sm" p={4}>
               {found.slice(0, shown).map((person) => (
                 <Checkbox
-                  key={person.rows[0]}
+                  key={person.to}
                   label={person.to}
                   description={person.details || undefined}
-                  checked={!isOut(person)}
+                  checked={!out.has(person.to)}
                   onChange={(event) => {
-                    const others = leftOut.filter((row) => !person.rows.includes(row));
-                    onLeftOut(event.currentTarget.checked ? others : [...others, ...person.rows]);
+                    const others = leftOut.filter((address) => address !== person.to);
+                    onLeftOut(event.currentTarget.checked ? others : [...others, person.to]);
                   }}
                 />
               ))}

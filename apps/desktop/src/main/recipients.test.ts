@@ -158,6 +158,67 @@ describe('a follow-up', () => {
     expect(checked.toSendRows).toEqual([2]);
     expect(await repos.settings.get('send:mapping', null)).toEqual(mapping);
   });
+
+  it('writes nothing to someone taken out: not in a shared row, nor as a copy', async () => {
+    const { account, sender, template } = await setUp();
+    await handlers['senders:update']({ id: sender.id, defaultBcc: ['pia@example.com'] });
+    const version = await repos.templates.snapshot(template.id, 'Sent');
+    const row = (rowNo: number, to: string[], cc: string[] = []) => ({
+      rowNo,
+      to,
+      cc,
+      bcc: [],
+      values: { Email: to.join(';') },
+    });
+    const { id } = await repos.sends.create({
+      templateId: template.id,
+      templateVersionId: version.id,
+      senderProfileId: sender.id,
+      emailAccountId: account.id,
+      settings: { delayMs: 0, dailyLimit: 10 },
+      sourceFileName: 'invoices.csv',
+      sourceFileSha256: 'x',
+      mapping: { sheet: 'invoices', columns: mapping, fields: {} },
+      recipients: [
+        row(2, ['pia@example.com']),
+        row(3, ['pia@example.com', 'raj@example.com']),
+        row(4, ['sam@example.com'], ['pia@example.com', 'boss@example.com']),
+      ],
+    });
+    await repos.sends.setStatus(id, 'finished');
+    await opened.db.updateTable('send_recipients').set({ status: 'sent' }).execute();
+    const followUp = await handlers['recipients:openFollowUp']({ id });
+    expect(followUp.people.map((person) => person.to)).toEqual([
+      'pia@example.com',
+      'raj@example.com',
+      'sam@example.com',
+    ]);
+    const choices = {
+      token: followUp.list.token,
+      sheet: followUp.sheet,
+      mapping: followUp.mapping,
+      fieldMap: {},
+      senderId: sender.id,
+      leaveOut: ['Pia@example.com'],
+    };
+    const checked = await handlers['recipients:check']({
+      ...choices,
+      templateId: template.id,
+      skipRows: [],
+      sendDuplicatesOnce: false,
+    });
+    expect(checked.toSendRows).toEqual([3, 4]);
+    expect(checked.leftOut.skipped).toBe(1);
+    expect(await handlers['recipients:row']({ ...choices, rowNo: 3 })).toMatchObject({
+      to: ['raj@example.com'],
+      bcc: [],
+    });
+    expect(await handlers['recipients:row']({ ...choices, rowNo: 4 })).toMatchObject({
+      to: ['sam@example.com'],
+      cc: ['boss@example.com'],
+      bcc: [],
+    });
+  });
 });
 
 describe('saved lists', () => {

@@ -507,7 +507,13 @@ export function createSendService(deps: SendServiceDeps) {
       schedule: moment?.schedule,
       sourceFileName: fileName,
       sourceFileSha256: sha256,
-      mapping: { sheet: input.sheet, columns: input.mapping, fields: input.fieldMap },
+      mapping: {
+        sheet: input.sheet,
+        columns: input.mapping,
+        fields: input.fieldMap,
+        // So a follow-up can tell the list's own copies from the ones the sender added.
+        copies: checked.copies,
+      },
       recipients: checked.recipients.map((person) => ({
         rowNo: person.rowNo,
         // A left-out row keeps what was typed, so the report shows which row it was.

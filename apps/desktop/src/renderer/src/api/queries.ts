@@ -421,6 +421,8 @@ export interface ListRef {
 export interface ListChoices extends ListRef {
   mapping: ColumnMappingInfo;
   fieldMap: FieldMapInfo;
+  /** Addresses that get none of these emails (people who replied). */
+  leaveOut?: string[];
 }
 
 /** Opens the computer's file picker for a spreadsheet; resolves to null when cancelled. */

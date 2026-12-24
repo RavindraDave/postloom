@@ -509,7 +509,8 @@ replies, so check your inbox first. Then pick a template, check it and send it,
 now or later, like any other send. Nothing goes out by itself.
 
 - Anyone the first email couldn't be sent to isn't listed.
-- Someone who was on the list twice is shown once: unticking them takes out both.
+- Each address is shown once. Unticking it takes that person off every email in
+  the follow-up, also where they shared a row with someone or would get a copy.
 - People on your "Do not email" list are left out as always.
 - Details such as names and amounts are as they were in the first send. If they
   have changed, choose your spreadsheet again instead.

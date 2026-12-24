@@ -44,7 +44,7 @@ test('a follow-up goes to everyone who got the first email, less who replied', a
       'p1@example.com,Pia,INV-1,£1,1 Oct,yes',
       'p2@example.com,Raj,INV-2,£2,2 Oct,yes',
       'p3@example.com,Sam,INV-3,£3,3 Oct,no',
-      'p1@example.com,Pia,INV-4,£4,4 Oct,yes',
+      'p1@example.com; p2@example.com,Both,INV-4,£4,4 Oct,yes',
       '',
     ].join('\n'),
   );
@@ -78,17 +78,19 @@ test('a follow-up goes to everyone who got the first email, less who replied', a
     await page.getByRole('link', { name: 'Send a follow-up' }).click();
     await expect(page.getByText('2 of 2 will get the follow-up')).toBeVisible();
     await expectAccessible(page, 'a follow-up');
-    // Pia replied, and was on the list twice.
+    // Pia replied; they also shared a row with Raj, who still gets that one.
     await page.getByRole('checkbox', { name: 'p1@example.com' }).uncheck();
     await expect(page.getByText('1 of 2 will get the follow-up')).toBeVisible();
-    await sendIt('Done! 1 email sent.');
+    await sendIt('Done! 2 emails sent.');
     expect(mail.received.map((email) => email.to)).toEqual([
       ['p1@example.com'],
       ['p2@example.com'],
-      ['p1@example.com'],
+      ['p1@example.com', 'p2@example.com'],
+      ['p2@example.com'],
       ['p2@example.com'],
     ]);
     expect(mail.received[3]?.raw).toContain('INV-2');
+    expect(mail.received[4]?.raw).not.toContain('p1@example.com');
   } finally {
     await app.close();
     await mail.close();

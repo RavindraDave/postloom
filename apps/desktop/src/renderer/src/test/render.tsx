@@ -214,8 +214,8 @@ export function mockApi(overrides: DeepPartial<PostloomApi> = {}): PostloomApi {
           senderId: 's1',
           sentAt: '2026-09-25T09:00:00.000Z',
           people: [
-            { rows: [2, 5], to: 'asha@example.com', details: 'Asha · INV-1' },
-            { rows: [3], to: 'ben@example.com', details: 'Ben · INV-2' },
+            { to: 'asha@example.com', details: 'Asha · INV-1' },
+            { to: 'ben@example.com', details: 'Ben · INV-2' },
           ],
         }),
       ),

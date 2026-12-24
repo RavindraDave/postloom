@@ -368,6 +368,8 @@ const pickedListSchema = z.object({
 const listChoicesSchema = listRefSchema.extend({
   mapping: columnMappingSchema,
   fieldMap: fieldMapSchema,
+  /** Addresses that get none of these emails, not even as a copy (people who replied). */
+  leaveOut: z.array(z.string().max(320)).max(100_000).optional(),
 });
 
 export const recipientProblemSchema = z.object({
@@ -747,10 +749,8 @@ export const ipcContract = {
       sentAt: z.string(),
       people: z.array(
         z.object({
-          /** Every row with this address, so taking someone out takes all of them out. */
-          rows: z.array(z.number().int()).min(1),
           to: z.string(),
-          /** A little from their row, to tell people apart. */
+          /** A little from their first row, to tell people apart. */
           details: z.string(),
         }),
       ),
