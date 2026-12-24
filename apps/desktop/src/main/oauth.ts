@@ -1,4 +1,5 @@
 import { AppError } from '@postloom/core';
+import type { TokenService } from '@postloom/email';
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -11,7 +12,8 @@ import type { AddressInfo } from 'node:net';
  *
  * Postloom asks for as little as it can:
  * - Google: `gmail.send` (send email, nothing else) plus the address.
- * - Microsoft: `SMTP.Send` plus the address, and `offline_access` so a send
+ * - Microsoft: `Mail.Send` (send email, nothing else), `SMTP.Send` for emails
+ *   too big for Microsoft Graph, the address, and `offline_access` so a send
  *   can carry on after the first hour.
  */
 
@@ -24,7 +26,10 @@ export interface OAuthClient {
   clientId: string;
   /** Google's desktop clients have one (it isn't secret); Microsoft's public clients don't. */
   clientSecret?: string | undefined;
+  /** Everything asked for at sign-in. */
   scopes: string[];
+  /** Where a token opens one service only (Microsoft): what to ask for, for each. */
+  tokenScopes?: Record<TokenService, string[]> | undefined;
   /** Microsoft only lets "localhost" (any port) back in; Google prefers 127.0.0.1. */
   redirectHost: 'localhost' | '127.0.0.1';
   extraParams: Record<string, string>;
@@ -52,6 +57,10 @@ export interface OAuthSettings {
   /** Tests only: a fake identity provider serving /<provider>/authorize and /<provider>/token. */
   testBase?: string | undefined;
 }
+
+const MICROSOFT_BASICS = ['openid', 'email', 'offline_access'];
+const GRAPH_SEND = 'https://graph.microsoft.com/Mail.Send';
+const SMTP_SEND = 'https://outlook.office.com/SMTP.Send';
 
 export function oauthClients(settings: OAuthSettings): Partial<Record<OAuthProvider, OAuthClient>> {
   const at = (provider: OAuthProvider, real: { authorize: string; token: string }) =>
@@ -85,7 +94,11 @@ export function oauthClients(settings: OAuthSettings): Partial<Record<OAuthProvi
         token: 'https://login.microsoftonline.com/common/oauth2/v2.0/token',
       }),
       clientId: settings.microsoftClientId,
-      scopes: ['openid', 'email', 'offline_access', 'https://outlook.office.com/SMTP.Send'],
+      scopes: [...MICROSOFT_BASICS, GRAPH_SEND, SMTP_SEND],
+      tokenScopes: {
+        api: [...MICROSOFT_BASICS, GRAPH_SEND],
+        smtp: [...MICROSOFT_BASICS, SMTP_SEND],
+      },
       redirectHost: 'localhost',
       extraParams: { prompt: 'select_account' },
     };
@@ -160,11 +173,12 @@ export async function refreshTokens(
   client: OAuthClient,
   refreshToken: string,
   now = Date.now(),
+  service: TokenService = 'api',
 ): Promise<OAuthTokens> {
   const response = await postToken(client, {
     grant_type: 'refresh_token',
     refresh_token: refreshToken,
-    scope: client.scopes.join(' '),
+    scope: (client.tokenScopes?.[service] ?? client.scopes).join(' '),
   });
   const json = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (!response.ok) {
@@ -310,6 +324,8 @@ export async function signIn(client: OAuthClient, options: SignInOptions): Promi
       code: received,
       redirect_uri: redirectUri,
       code_verifier: verifier,
+      // Microsoft: consent can cover several services, but a token is for one.
+      ...(client.tokenScopes && { scope: client.tokenScopes.api.join(' ') }),
     });
     const json = (await response.json().catch(() => ({}))) as Record<string, unknown>;
     if (!response.ok) throw fail('EMAIL_AUTH_FAILED', 'errors.signInFailed');

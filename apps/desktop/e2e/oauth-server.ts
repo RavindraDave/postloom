@@ -3,10 +3,10 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 
 /**
- * A stand-in for Google's and Microsoft's sign-in services and the Gmail API,
- * for tests. It behaves like the real ones where it matters: PKCE is checked,
- * codes work once, refresh tokens can be revoked, and Microsoft hands out a
- * new refresh token each time.
+ * A stand-in for Google's and Microsoft's sign-in services, the Gmail API and
+ * Microsoft Graph, for tests. It behaves like the real ones where it matters:
+ * PKCE is checked, codes work once, refresh tokens can be revoked, and
+ * Microsoft hands out a new refresh token each time and one token per service.
  */
 export interface FakeOAuthServer {
   base: string;
@@ -14,6 +14,12 @@ export interface FakeOAuthServer {
   emails: Record<'google' | 'microsoft', string>;
   /** Emails received by the fake Gmail API (raw MIME). */
   gmailSent: { token: string; raw: string }[];
+  /** Emails received by the fake Microsoft Graph (raw MIME). */
+  graphSent: string[];
+  /** Access tokens the fake Graph accepts (never those for SMTP). */
+  graphTokens: Set<string>;
+  /** What Graph says is wrong with the account, e.g. `MailboxNotEnabledForRESTAPI`. */
+  graphProblem: string | undefined;
   /** Access tokens the fake Gmail API and SMTP server accept. */
   validAccessTokens: Set<string>;
   /** Refresh tokens that still work (remove one to "revoke" it). */
@@ -60,15 +66,24 @@ export async function startFakeOAuth(
       microsoft: emails.microsoft ?? 'asha@outlook.example',
     },
     gmailSent: [],
+    graphSent: [],
+    graphTokens: new Set(),
+    graphProblem: undefined,
     validAccessTokens: new Set(),
     validRefreshTokens: new Set(),
     denyNext: false,
     close: () => Promise.resolve(),
   };
 
-  const issue = (provider: 'google' | 'microsoft', clientId: string, withRefresh: boolean) => {
+  const issue = (
+    provider: 'google' | 'microsoft',
+    clientId: string,
+    withRefresh: boolean,
+    scope = '',
+  ) => {
     const accessToken = next(`${provider}-access`);
-    state.validAccessTokens.add(accessToken);
+    const forGraph = scope.includes('https://graph.microsoft.com/');
+    (forGraph ? state.graphTokens : state.validAccessTokens).add(accessToken);
     const body: Record<string, unknown> = {
       access_token: accessToken,
       token_type: 'Bearer',
@@ -101,6 +116,25 @@ export async function startFakeOAuth(
           json(response, 200, { id: next('gmail-message') });
           return;
         }
+      }
+
+      // Microsoft Graph: send one email, given as base64.
+      if (url.pathname === '/v1.0/me/sendMail') {
+        const token = (request.headers.authorization ?? '').replace(/^Bearer /, '');
+        const body = (await readBody(request)).toString('utf8');
+        const refuse = (status: number, code: string) => {
+          json(response, status, { error: { code } });
+        };
+        if (!state.graphTokens.has(token)) refuse(401, 'InvalidAuthenticationToken');
+        else if (state.graphProblem) refuse(404, state.graphProblem);
+        else if (body.length > 4_000_000) refuse(413, 'RequestEntityTooLarge');
+        else if (!/^[A-Za-z0-9+/]+=*$/.test(body))
+          refuse(400, 'ErrorMimeContentInvalidBase64String');
+        else {
+          state.graphSent.push(Buffer.from(body, 'base64').toString('utf8'));
+          response.writeHead(202).end();
+        }
+        return;
       }
 
       if (provider !== 'google' && provider !== 'microsoft') {
@@ -138,6 +172,12 @@ export async function startFakeOAuth(
             return;
           }
         }
+        // A Microsoft token is for one service, so asking for two is refused.
+        const scope = form.get('scope') ?? '';
+        if (provider === 'microsoft' && (scope.match(/https:/g) ?? []).length !== 1) {
+          json(response, 400, { error: 'invalid_scope' });
+          return;
+        }
         if (form.get('grant_type') === 'authorization_code') {
           const saved = codes.get(form.get('code') ?? '');
           codes.delete(form.get('code') ?? '');
@@ -155,7 +195,7 @@ export async function startFakeOAuth(
             }
           }
           {
-            json(response, 200, issue(provider, clientId, true));
+            json(response, 200, issue(provider, clientId, true, scope));
             return;
           }
         }
@@ -170,7 +210,7 @@ export async function startFakeOAuth(
           // Microsoft rotates refresh tokens; Google keeps the same one.
           if (provider === 'microsoft') state.validRefreshTokens.delete(refresh);
           {
-            json(response, 200, issue(provider, clientId, provider === 'microsoft'));
+            json(response, 200, issue(provider, clientId, provider === 'microsoft', scope));
             return;
           }
         }

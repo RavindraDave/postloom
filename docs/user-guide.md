@@ -45,8 +45,7 @@ you. Choose **Connect your email** on Home, then pick your email provider.
 **Gmail and Outlook: sign in.** Choose **Sign in with Google** or **Sign in
 with Microsoft**. Your web browser opens the provider's own sign-in page; sign
 in there and allow Postloom to send email for you. Postloom never sees your
-password. For Gmail it asks only for permission to *send* email, not to read
-it. If you remove Postloom's access later (or change your password), the
+password. It asks only for permission to *send* email, not to read it. If you remove Postloom's access later (or change your password), the
 account shows **Sign in again** in Senders & accounts.
 
 **Everything else: an app password.** This is a separate password just for
@@ -63,9 +62,11 @@ Postloom, not your normal one, and you can remove it at any time.
   them at all.
 - **Outlook.com and Hotmail:** sign in with Microsoft. Microsoft no longer
   lets personal accounts send with an app password.
-- **Microsoft 365 at work:** sign in with Microsoft. If your IT team still
-  allows passwords, **Use a password instead** works too. Either way your IT
-  team may need to turn on "Authenticated SMTP" for your mailbox.
+- **Microsoft 365 at work:** sign in with Microsoft. This works even if your IT
+  team has switched off sending from apps, except for emails with files over
+  about 2 MB: for those they need to turn on "Authenticated SMTP" for your
+  mailbox. If your IT team still allows passwords, **Use a password instead**
+  works too, and always needs it.
 - **Yahoo, Zoho, iCloud:** Postloom fills in the server details for you. You
   add your address and an app password.
 - **AOL, Fastmail, GMX:** choose **More providers and sending services**.
@@ -550,9 +551,10 @@ another network.
 
 **Sending from apps is switched off.**
 Microsoft switches this off for many work and school mailboxes, and for some
-new Outlook.com accounts. Your password isn't the problem. For a work or
-school account, ask your IT team to turn on "Authenticated SMTP" for your
-mailbox.
+new Outlook.com accounts. Your password isn't the problem. If you
+connected the account with a password, sign in with Microsoft instead. If you
+did sign in with Microsoft, only emails with files over about 2 MB are affected:
+attach smaller files, or ask your IT team to turn on "Authenticated SMTP".
 
 **Your provider's own sending limit.**
 Every email provider limits how many emails you can send in a day, separately

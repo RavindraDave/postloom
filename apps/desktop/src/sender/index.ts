@@ -1,5 +1,5 @@
 import { createRepositories, openDatabase } from '@postloom/db';
-import { openMailer } from '@postloom/email';
+import { openMailer, type TokenService } from '@postloom/email';
 import { createControl, runJob, type Outcome } from '@postloom/sending';
 import type { FromSender, ToSender } from '../main/send-runner';
 
@@ -35,11 +35,11 @@ let nextRequest = 1;
 type TokenReply = { accessToken: string; expiresAt: number };
 
 /** Asks the app for a fresh sign-in token; a refusal reads as "signed out". */
-const renewAccessToken = (renew: boolean) =>
+const renewAccessToken = (renew: boolean, service: TokenService = 'api') =>
   new Promise<TokenReply>((resolve, reject) => {
     const requestId = nextRequest++;
     waiting.set(requestId, { resolve, reject });
-    post({ type: 'token-request', requestId, renew });
+    post({ type: 'token-request', requestId, renew, service });
   });
 
 port.on('message', (event: { data: ToSender }) => {

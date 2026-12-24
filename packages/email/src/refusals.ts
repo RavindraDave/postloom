@@ -146,7 +146,7 @@ function enhancedCodeOf(reply: string): string {
 /**
  * Which known refusal a failed send or sign-in is, if any. Only a reply the
  * provider actually gave (an SMTP status of 400 or more, or a refusal the
- * Gmail API transport already named) is ever recognised: in both cases the
+ * Gmail API or Graph transport already named) is ever recognised: in both cases the
  * provider took nothing.
  */
 export function recogniseRefusal(error: unknown): EmailRefusal | null {
@@ -198,5 +198,33 @@ export function recogniseGmailApiRefusal(status: number, body: unknown): EmailRe
   const reason: unknown = Array.isArray(errors) ? field(errors[0], 'reason') : undefined;
   const known = typeof reason === 'string' ? GMAIL_API_REASONS[reason] : undefined;
   if (known && (status === 403 || status === 429)) return known;
+  return status === 429 ? 'providerRate' : null;
+}
+
+/** HTTP answers from Microsoft Graph, by the `code` in their error body. */
+const GRAPH_CODES: Record<string, EmailRefusal> = {
+  // "ErrorSendAsDenied" [doc].
+  ErrorSendAsDenied: 'senderRefused',
+  // "ErrorSubmissionQuotaExceeded": 10,000 emails in 24 hours [doc].
+  ErrorSubmissionQuotaExceeded: 'providerLimit',
+  ErrorExceededMessageLimit: 'providerLimit', // [memory]
+  // The account is blocked from sending until its owner confirms it [memory].
+  ErrorAccountSuspend: 'accountBlocked',
+  ErrorMessageSubmissionBlocked: 'accountBlocked',
+  ErrorQuotaExceeded: 'ownMailboxFull', // [memory]
+  ErrorInvalidRecipients: 'noSuchPerson', // [memory]
+};
+
+/** The `code` in a Graph error body, or nothing. */
+export function graphErrorCode(body: unknown): string {
+  const code = field(field(body, 'error'), 'code');
+  return typeof code === 'string' ? code : '';
+}
+
+/** Which known refusal a Graph error answer is, if any. 429 is "too fast" [doc]. */
+export function recogniseGraphRefusal(status: number, body: unknown): EmailRefusal | null {
+  const code = graphErrorCode(body);
+  const known = Object.hasOwn(GRAPH_CODES, code) ? GRAPH_CODES[code] : undefined;
+  if (known && status >= 400 && status < 500) return known;
   return status === 429 ? 'providerRate' : null;
 }

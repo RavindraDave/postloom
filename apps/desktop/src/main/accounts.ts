@@ -17,7 +17,13 @@ import {
   type WriteDocument,
 } from '@postloom/editor';
 import { splitAddresses } from '@postloom/recipients';
-import { compileMjml, sendEmail, verifySmtpAccount, type SmtpAccountConfig } from '@postloom/email';
+import {
+  compileMjml,
+  sendEmail,
+  verifySmtpAccount,
+  type RenewAccessToken,
+  type SmtpAccountConfig,
+} from '@postloom/email';
 import { saveSenderBrand, senderBrand } from './brand';
 import {
   accountDailyLimit,
@@ -75,8 +81,9 @@ export interface OAuthDeps {
   /** Signs in in the browser (tests replace it). */
   signIn?: (client: OAuthClient, signal: AbortSignal) => Promise<SignedIn>;
   openBrowser: (url: string) => Promise<void>;
-  /** Tests only: a fake Gmail API, and a local SMTP server standing in for Microsoft's. */
+  /** Tests only: a fake Gmail API and Graph, and a local SMTP server standing in for Microsoft's. */
   gmailApiBase?: string | undefined;
+  graphApiBase?: string | undefined;
   microsoftSmtp?: { host: string; port: number } | undefined;
 }
 
@@ -99,6 +106,17 @@ function oauthConnection(provider: OAuthProvider, oauth: OAuthDeps | undefined) 
     security: preset.security,
   };
 }
+
+const SENDS_VIA = { google: 'gmail-api', microsoft: 'graph' } as const;
+
+/** Fresh sign-in tokens for one account, for the sends that need another kind part-way. */
+export const renewFor = (
+  account: EmailAccount,
+  tokens: AccountTokens | undefined,
+): RenewAccessToken | undefined =>
+  tokens && account.auth !== 'password'
+    ? (renew, service) => tokens.accessToken(account, renew, service)
+    : undefined;
 
 /**
  * How to reach an account's email server, with its password or a fresh
@@ -126,8 +144,9 @@ export async function loadSmtpConfig(
       username: account.username,
       password: '',
       oauth: await tokens.accessToken(account),
-      via: account.auth === 'google' ? 'gmail-api' : 'smtp',
+      via: SENDS_VIA[account.auth],
       gmailApiBase: oauth?.gmailApiBase,
+      graphApiBase: oauth?.graphApiBase,
       extraCa,
     };
   }
@@ -412,13 +431,14 @@ export function createAccountHandlers({
       }
       const connection = oauthConnection(provider, oauth);
       const access = { accessToken: signedIn.accessToken, expiresAt: signedIn.expiresAt };
-      // Microsoft: sign in to the mail server once, so nothing is saved that can't send.
+      // Microsoft: check it may send from a mailbox, so nothing is saved that can't.
       await smtp.verify({
         ...connection,
         username: signedIn.email,
         password: '',
         oauth: access,
-        via: provider === 'google' ? 'gmail-api' : 'smtp',
+        via: SENDS_VIA[provider],
+        graphApiBase: oauth.graphApiBase,
         extraCa,
       });
       // Encrypted first, and saved together with the connection it belongs to.

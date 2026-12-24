@@ -31,8 +31,9 @@ read on another computer or by another user account.
 
 **If you sign in with Google or Microsoft**, Postloom never sees your password.
 It keeps the permission the provider gives it (a "refresh token"), encrypted in
-the same way. For Google, that permission is only to send email as you
-(`gmail.send`): Postloom can't read, delete or search your mailbox. You can
+the same way. That permission is only to send email as you (`gmail.send` for
+Google, `Mail.Send` and `SMTP.Send` for Microsoft): Postloom can't read, delete
+or search your mailbox. You can
 remove it at any time in your Google or Microsoft account's security settings.
 
 **If you switch on "Open Postloom when I sign in to this computer"** (it is
@@ -54,8 +55,8 @@ Postloom connects to the internet only:
   happens to those emails.
 - **To Google or Microsoft, if you sign in with them**: once to sign in (in your
   web browser), and then about once an hour while sending, to renew Postloom's
-  permission to send. Gmail accounts that sign in send through Google's Gmail
-  API instead of SMTP.
+  permission to send. Accounts that sign in send through Google's Gmail API
+  or Microsoft Graph instead of SMTP (Microsoft: SMTP for large emails).
 - **To GitHub, once a day, to check for a new version** (only in the versions
   downloaded from GitHub; not in the Microsoft Store version, which the Store
   updates). This check sends no information about you or your data. You can turn

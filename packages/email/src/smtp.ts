@@ -1,6 +1,7 @@
 import { AppError, type EmailRefusal } from '@postloom/core';
 import nodemailer from 'nodemailer';
 import { sendWithGmailApi } from './gmail-api';
+import { checkGraphAccess, sendWithGraph, tooBigForGraph } from './microsoft-graph';
 import { recogniseRefusal } from './refusals';
 
 export interface SmtpAccountConfig {
@@ -13,13 +14,18 @@ export interface SmtpAccountConfig {
   password: string;
   /**
    * A Google or Microsoft sign-in (OAuth) access token, used instead of the
-   * password: over SMTP (XOAUTH2) for Microsoft, or with the Gmail API.
+   * password: with the Gmail API or Microsoft Graph, or over SMTP (XOAUTH2).
    */
   oauth?: { accessToken: string; expiresAt: number } | undefined;
-  /** How emails leave: over SMTP (the default), or through the Gmail API (Google sign-in). */
-  via?: 'smtp' | 'gmail-api' | undefined;
-  /** The Gmail API's address; only tests change it. */
+  /**
+   * How emails leave: over SMTP (the default), through the Gmail API (Google
+   * sign-in), or through Microsoft Graph (Microsoft sign-in; emails too big
+   * for Graph go over SMTP).
+   */
+  via?: 'smtp' | 'gmail-api' | 'graph' | undefined;
+  /** The Gmail API's and Graph's addresses; only tests change them. */
   gmailApiBase?: string | undefined;
+  graphApiBase?: string | undefined;
   /**
    * Extra trusted certificate authorities (PEM), e.g. a company's own CA.
    * Certificate verification itself can never be turned off.
@@ -93,9 +99,16 @@ export interface SendResult {
 
 const HEADER_BREAK = /[\r\n]/;
 
-/** Gets a fresh sign-in token (renew: the current one was refused). */
+/**
+ * What a sign-in token opens. Microsoft gives a separate one for its mail
+ * server (`smtp`) than for its web service (`api`); Google has only `api`.
+ */
+export type TokenService = 'api' | 'smtp';
+
+/** Gets a fresh sign-in token (renew: the current one was refused), for `api` unless it says otherwise. */
 export type RenewAccessToken = (
   renew: boolean,
+  service?: TokenService,
 ) => Promise<{ accessToken: string; expiresAt: number }>;
 
 /** Creates a Nodemailer transport that always requires an encrypted, verified connection. */
@@ -149,6 +162,14 @@ export async function verifySmtpAccount(config: SmtpAccountConfig): Promise<void
   // The Gmail API has no "sign in only" call with the send-only permission;
   // getting the token was the check.
   if (config.via === 'gmail-api') return;
+  if (config.via === 'graph') {
+    try {
+      await checkGraphAccess(config);
+    } catch (error) {
+      throw error instanceof AppError ? error : toEmailError(error);
+    }
+    return;
+  }
   const transport = createSmtpTransport(config);
   try {
     await transport.verify();
@@ -159,11 +180,21 @@ export async function verifySmtpAccount(config: SmtpAccountConfig): Promise<void
   }
 }
 
+/** Sends one email. `renew` gets the SMTP token an email too big for Graph needs. */
 export async function sendEmail(
   config: SmtpAccountConfig,
   email: OutgoingEmail,
+  renew?: RenewAccessToken,
 ): Promise<SendResult> {
   assertNoHeaderInjection(email);
+  if (config.via === 'graph') {
+    try {
+      return await sendWithGraph(config, email);
+    } catch (error) {
+      if (!renew || !tooBigForGraph(error)) throw toEmailError(error);
+    }
+    return sendEmail({ ...config, via: 'smtp', oauth: await renew(false, 'smtp') }, email);
+  }
   if (config.via === 'gmail-api') {
     try {
       return await sendWithGmailApi(config, email);
