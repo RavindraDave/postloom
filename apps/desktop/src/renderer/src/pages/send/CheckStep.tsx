@@ -386,7 +386,7 @@ function PersonPreview({
   const [device, setDevice] = useState<PreviewDevice>('desktop');
   const index = Math.min(chosen, rows.length - 1);
   const rowNo = rows[index] ?? rows[0] ?? 1;
-  const row = useListRow({ ...choices, rowNo });
+  const row = useListRow({ ...choices, rowNo, senderId: sender?.id });
   const look = useMemo(
     () => lookFromBrand(sender?.brand, sender?.fromName ?? '', sender?.signature),
     [sender?.brand, sender?.fromName, sender?.signature],

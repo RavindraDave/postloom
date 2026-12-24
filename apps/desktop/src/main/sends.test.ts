@@ -378,6 +378,52 @@ describe('sending', () => {
   });
 });
 
+describe('people a sender always copies in', () => {
+  it('are on every email, once each, as the preview shows, unless on the "Do not email" list', async () => {
+    listText = [
+      'Email,Cc,Bcc,First Name,Invoice No,Amount,Due Date',
+      'asha@example.com,own@example.com,,Asha,INV-1,£120,1 Oct',
+      'boss@example.com,audit@example.com,,Boss,INV-2,£80,2 Oct',
+    ].join('\n');
+    const { input } = await setUp();
+    const saved = await handlers['senders:update']({
+      id: input.senderId,
+      defaultCc: ['Boss@example.com', 'boss@example.com', 'gone@example.com'],
+      defaultBcc: ['audit@example.com', 'boss@example.com'],
+    });
+    expect(saved).toMatchObject({
+      defaultCc: ['boss@example.com', 'gone@example.com'],
+      defaultBcc: ['audit@example.com', 'boss@example.com'],
+    });
+    await repos.suppression.add('gone@example.com', '');
+
+    const { token, sheet, mapping, fieldMap, senderId } = input;
+    const expected = [
+      {
+        to: ['asha@example.com'],
+        cc: ['own@example.com', 'boss@example.com'],
+        bcc: ['audit@example.com'],
+      },
+      { to: ['boss@example.com'], cc: ['audit@example.com'], bcc: [] },
+    ];
+    for (const [index, email] of expected.entries()) {
+      const row = { token, sheet, mapping, fieldMap, senderId, rowNo: index + 2 };
+      expect(await handlers['recipients:row'](row)).toMatchObject(email);
+    }
+
+    const started = await handlers['sends:start'](input);
+    await until(started.id, (s) => s.status === 'finished' && !s.running);
+    expect(delivered.map(({ to, cc, bcc }) => ({ to, cc, bcc }))).toEqual(expected);
+
+    // Taken away again, and other changes leave them alone.
+    await handlers['senders:update']({ id: input.senderId, name: 'New name' });
+    expect((await repos.senders.get(input.senderId)).defaultCc).toContain('boss');
+    expect(
+      await handlers['senders:update']({ id: input.senderId, defaultCc: [], defaultBcc: [] }),
+    ).toMatchObject({ defaultCc: [], defaultBcc: [] });
+  });
+});
+
 describe('rows where only some addresses are on the "Do not email" list', () => {
   it('says at the Check which addresses are left off, and the send then does exactly that', async () => {
     listText = [

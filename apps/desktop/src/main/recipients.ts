@@ -9,10 +9,12 @@ import {
   matchFields,
   reconcileMapping,
   toRecipientTable,
+  withCopies,
   type ColumnMapping,
   type FieldMap,
   type RecipientTable,
 } from '@postloom/recipients';
+import { senderCopies } from './accounts';
 import type { PickedFile } from './assets';
 import {
   createAttachmentResolver,
@@ -130,8 +132,9 @@ export function createListService({
 
   /** Checks everyone with the given choices (and remembers the column choices). */
   const check = async (input: ListChoices) => {
-    const recipients = recipientsFor(input);
     const sender = await repos.senders.get(input.senderId);
+    const { defaultCc: cc, defaultBcc: bcc } = senderCopies(sender);
+    const recipients = recipientsFor(input).map((person) => withCopies(person, { cc, bcc }));
     const account = await repos.accounts.get(sender.emailAccountId);
     const dailyLimit = (await accountDailyLimit(repos, account)).value;
     const remainingToday = Math.max(
@@ -280,11 +283,15 @@ export function createListService({
     },
 
     // Runs inside a promise so a missing row rejects rather than throws.
-    'recipients:row': async ({ rowNo, ...input }) => {
-      const recipient = recipientsFor(input).find((row) => row.rowNo === rowNo);
-      if (!recipient) {
+    'recipients:row': async ({ rowNo, senderId, ...input }) => {
+      const found = recipientsFor(input).find((row) => row.rowNo === rowNo);
+      if (!found) {
         throw new AppError({ code: 'NOT_FOUND', messageKey: 'errors.rowNotFound' });
       }
+      const copies = senderId ? senderCopies(await repos.senders.get(senderId)) : null;
+      const recipient = copies
+        ? withCopies(found, { cc: copies.defaultCc, bcc: copies.defaultBcc })
+        : found;
       const resolveFile = await resolverFor(input.token);
       // Shown as the email will go: without the addresses on the "Do not email" list.
       const listed = await repos.suppression.among([

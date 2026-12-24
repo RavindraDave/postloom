@@ -82,3 +82,26 @@ export function buildRecipients(
     };
   });
 }
+
+/**
+ * Adds the people a sender always copies in to someone's email, besides those
+ * named in the list itself. Nobody gets the same email twice: an address
+ * that is already on it, in To, Cc or Bcc, isn't added again.
+ */
+export function withCopies(
+  recipient: Recipient,
+  copies: { cc: string[]; bcc: string[] },
+): Recipient {
+  const on = new Set([...recipient.to, ...recipient.cc, ...recipient.bcc].map(normaliseEmail));
+  const add = (addresses: string[]) =>
+    addresses.map(normaliseEmail).filter((address) => {
+      if (on.has(address)) return false;
+      on.add(address);
+      return true;
+    });
+  return {
+    ...recipient,
+    cc: [...recipient.cc, ...add(copies.cc)],
+    bcc: [...recipient.bcc, ...add(copies.bcc)],
+  };
+}

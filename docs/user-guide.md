@@ -113,6 +113,13 @@ account or sender, they get a tab each:
 
 ![Senders & accounts](images/senders-light.png)
 
+Under **Always copy in**, a sender can have up to five addresses in Cc and five
+in Bcc, such as your manager or your own records. They get a copy of every
+email sent from that sender, on top of anyone in your list's own Cc and Bcc
+columns: one copy for each person on the list, so a list of 200 people means
+200 copies. The Check step shows them with each email before you send. Test
+emails go only to you.
+
 Each sender can have a **brand look**: a logo, a colour and a font. Templates
 sent from that sender use it.
 

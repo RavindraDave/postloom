@@ -18,7 +18,7 @@ import {
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
-import type { EmailAccountInfo, SenderInfo } from '@postloom/contracts';
+import { MAX_COPIES, type EmailAccountInfo, type SenderInfo } from '@postloom/contracts';
 import { isPlausibleEmail, PROVIDER_PRESETS } from '@postloom/core';
 import { IconAlertTriangle, IconPlus } from '@tabler/icons-react';
 import { useState, type ReactNode } from 'react';
@@ -399,6 +399,9 @@ function SenderDetails({ sender, accounts }: { sender: SenderInfo; accounts: Ema
   );
 }
 
+/** The addresses typed in one box, separated by commas, semicolons or spaces. */
+const addressesIn = (typed: string) => typed.split(/[;,\s]+/).filter(Boolean);
+
 /** Adds a sender, or edits one when `sender` is given. */
 function SenderForm({
   accounts,
@@ -419,16 +422,26 @@ function SenderForm({
   const [fromName, setFromName] = useState(sender?.fromName ?? '');
   const [fromAddress, setFromAddress] = useState(sender?.fromAddress ?? account?.address ?? '');
   const [replyTo, setReplyTo] = useState(sender?.replyTo ?? '');
+  const [cc, setCc] = useState((sender?.defaultCc ?? []).join(', '));
+  const [bcc, setBcc] = useState((sender?.defaultBcc ?? []).join(', '));
   const [signature, setSignature] = useState(sender?.signature ?? null);
   const [submitted, setSubmitted] = useState(false);
 
+  const copiesProblem = (typed: string) => {
+    const addresses = addressesIn(typed);
+    const wrong = addresses.find((address) => !isPlausibleEmail(address));
+    if (wrong) return t('senders.copyInvalid', { address: wrong });
+    return addresses.length > MAX_COPIES ? t('senders.copyTooMany', { max: MAX_COPIES }) : null;
+  };
   const problems = {
     fromName: fromName.trim() ? null : t('senders.fromNameMissing'),
     fromAddress: isPlausibleEmail(fromAddress) ? null : t('accounts.addressInvalid'),
     replyTo:
       replyTo.trim() === '' || isPlausibleEmail(replyTo) ? null : t('accounts.addressInvalid'),
+    cc: copiesProblem(cc),
+    bcc: copiesProblem(bcc),
   };
-  const valid = !problems.fromName && !problems.fromAddress && !problems.replyTo;
+  const valid = Object.values(problems).every((problem) => !problem);
   const busy = createSender.isPending || updateSender.isPending;
   const failure = createSender.error ?? updateSender.error;
 
@@ -442,6 +455,8 @@ function SenderForm({
       fromName: fromName.trim(),
       fromAddress: fromAddress.trim(),
       replyTo: replyTo.trim() || null,
+      defaultCc: addressesIn(cc),
+      defaultBcc: addressesIn(bcc),
       signature,
     };
     try {
@@ -489,6 +504,24 @@ function SenderForm({
             setReplyTo(event.currentTarget.value);
           }}
           error={submitted ? problems.replyTo : undefined}
+        />
+        <TextInput
+          label={t('senders.ccLabel')}
+          description={t('senders.ccHint')}
+          value={cc}
+          onChange={(event) => {
+            setCc(event.currentTarget.value);
+          }}
+          error={submitted ? problems.cc : undefined}
+        />
+        <TextInput
+          label={t('senders.bccLabel')}
+          description={t('senders.bccHint')}
+          value={bcc}
+          onChange={(event) => {
+            setBcc(event.currentTarget.value);
+          }}
+          error={submitted ? problems.bcc : undefined}
         />
         <SignatureEditor value={signature} onChange={setSignature} />
         <Select

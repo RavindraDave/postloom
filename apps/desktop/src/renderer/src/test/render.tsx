@@ -63,6 +63,8 @@ export const sampleSender: SenderInfo = {
   fromName: 'Asha Kapoor',
   fromAddress: 'asha@example.com',
   replyTo: null,
+  defaultCc: [],
+  defaultBcc: [],
   delayMs: null,
   signature: null,
   templateCount: 0,

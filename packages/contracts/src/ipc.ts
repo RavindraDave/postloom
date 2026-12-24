@@ -267,6 +267,9 @@ export const senderSchema = z.object({
   fromName: z.string(),
   fromAddress: z.string(),
   replyTo: z.string().nullable(),
+  /** Copied in on every email this sender sends, besides the list's own Cc and Bcc. */
+  defaultCc: z.array(z.string()),
+  defaultBcc: z.array(z.string()),
   delayMs: z.number().int().nullable(),
   /** The sender's signature, placed in templates with a Signature block. */
   signature: senderSignatureSchema.nullable(),
@@ -284,12 +287,18 @@ const nameInHeaderSchema = z
   .max(120)
   .refine((value) => !/[\r\n"<>]/.test(value), 'Names cannot contain line breaks, quotes or < >');
 
+/** Most people a sender can always copy in, for Cc and for Bcc. */
+export const MAX_COPIES = 5;
+const copiesSchema = z.array(emailSchema).max(MAX_COPIES);
+
 export const createSenderInputSchema = z.object({
   name: z.string().trim().min(1).max(80),
   emailAccountId: idSchema,
   fromName: nameInHeaderSchema,
   fromAddress: emailSchema,
   replyTo: emailSchema.nullable().optional(),
+  defaultCc: copiesSchema.optional(),
+  defaultBcc: copiesSchema.optional(),
   delayMs: z.number().int().min(0).max(60_000).nullable().optional(),
   signature: senderSignatureSchema.nullable().optional(),
 });
@@ -757,7 +766,11 @@ export const ipcContract = {
   'suppression:remove': { input: z.object({ email: z.string().min(1).max(254) }), output: ok },
   /** One person's addresses and details, for the preview. */
   'recipients:row': {
-    input: listChoicesSchema.extend({ rowNo: z.number().int().min(1) }),
+    input: listChoicesSchema.extend({
+      rowNo: z.number().int().min(1),
+      /** Shows the people this sender always copies in too. */
+      senderId: idSchema.optional(),
+    }),
     output: z.object({
       rowNo: z.number().int(),
       to: z.array(z.string()),
