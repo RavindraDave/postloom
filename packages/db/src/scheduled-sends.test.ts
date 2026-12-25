@@ -556,7 +556,7 @@ describe('migration 0008: scheduled sends', () => {
 
     const opened = await openDatabase({ file, backupDir: join(tmp.dir, 'backups') });
     cleanups.push(() => opened.close());
-    expect(opened.applied).toEqual(['0008-scheduled-sends']);
+    expect(opened.applied).toEqual(['0008-scheduled-sends', '0009-prepared-sends']);
     expect(opened.backupPath).toMatch(/before-0008-scheduled-sends/);
 
     const repos = createRepositories(opened.db);

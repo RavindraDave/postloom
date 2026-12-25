@@ -7,7 +7,8 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockApi, ok, renderWithProviders, sampleSender } from '../../test/render';
-import { ConfirmStep, LAST_CHANCE_SECONDS } from './ConfirmStep';
+import { LAST_CHANCE_SECONDS } from '../../components/LastChance';
+import { ConfirmStep } from './ConfirmStep';
 
 const check = {
   token: 'list-1',

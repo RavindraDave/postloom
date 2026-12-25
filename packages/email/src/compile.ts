@@ -1,5 +1,5 @@
 import { AppError } from '@postloom/core';
-import { convert } from 'html-to-text';
+import { convert, type FormatCallback } from 'html-to-text';
 import type mjml2html from 'mjml';
 
 export interface CompiledEmail {
@@ -63,4 +63,25 @@ export function toPlainText(html: string): string {
       })),
     ],
   }).trim();
+}
+
+/** Where every link in an email really goes, each address once, in order. */
+export function linksIn(html: string): string[] {
+  const links = new Set<string>();
+  const collect = (attribute: string): FormatCallback => {
+    return (element, walk, builder) => {
+      const address = (element.attribs as Record<string, string> | undefined)?.[attribute]?.trim();
+      if (address) links.add(address);
+      walk(element.children, builder);
+    };
+  };
+  convert(html, {
+    formatters: { href: collect('href'), action: collect('action') },
+    selectors: [
+      { selector: 'a', format: 'href' },
+      { selector: 'area', format: 'href' },
+      { selector: 'form', format: 'action' },
+    ],
+  });
+  return [...links];
 }

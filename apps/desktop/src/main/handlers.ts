@@ -9,12 +9,13 @@ import type { Repositories } from '@postloom/db';
 import { release } from 'node:os';
 import { collectFields, writeDocumentSchema, type WriteDocument } from '@postloom/editor';
 import { compileMjml, openMailer, sendEmail } from '@postloom/email';
-import { createAccountHandlers, type AccountDeps } from './accounts';
+import { createAccountHandlers, loadSmtpConfig, renewFor, type AccountDeps } from './accounts';
 import { createAssetHandlers, type AssetDeps } from './assets';
 import { utcDay } from '@postloom/sending';
 import { applyHistoryRetention, createDataHandlers, type DataStore } from './data';
 import { buildDiagnostics } from './diagnostics';
 import { assertNotOnDoNotEmailList, createDoNotEmailHandlers } from './do-not-email';
+import { sendTest } from './limits';
 import { importDocumentFile } from './document-import';
 import { inProcessReader, type FileReader } from './file-reader';
 import { readDocument } from './documents';
@@ -140,6 +141,16 @@ export function createMainServices({
     tokens,
     oauth: accountDeps.oauth,
     lists,
+    sendTestEmail: async (account, email) => {
+      await assertNotOnDoNotEmailList(repos, account.address);
+      await sendTest(repos, account, async () =>
+        (accountDeps.smtp?.send ?? sendEmail)(
+          await loadSmtpConfig(account, { repos, ...accountDeps }),
+          email,
+          renewFor(account, tokens),
+        ),
+      );
+    },
     createRunner: (events) =>
       createSendRunner
         ? createSendRunner(events, renewAccessToken)

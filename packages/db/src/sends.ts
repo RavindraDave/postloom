@@ -45,6 +45,22 @@ export interface SendSchedule {
   zone: string;
 }
 
+/** Why a prepared send will never go out. */
+export type PreparedClosed = 'declined' | 'expired' | 'withdrawn';
+
+export interface PreparedInfo {
+  clientId: Id;
+  /** The AI app's name when it prepared the send. */
+  by: string;
+  note: string;
+  /**
+   * The person's approval, and what exactly it was for (`files`: each file's
+   * SHA-256, by path); null while it waits.
+   */
+  approval: { at: string; fingerprint: string; files: Record<string, string> } | null;
+  closedBecause: PreparedClosed | null;
+}
+
 export interface SendRecord {
   id: Id;
   templateId: Id;
@@ -62,6 +78,8 @@ export interface SendRecord {
   scheduledZone: string | null;
   /** When that start was found to be too late; it waits for the person's answer. */
   missedAt: string | null;
+  /** Set when an AI app prepared the send: it needs a person's approval (ADR 0010). */
+  prepared: PreparedInfo | null;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
@@ -100,6 +118,11 @@ export interface NewSend {
    * scheduled and isn't.
    */
   schedule?: SendSchedule | undefined;
+  /**
+   * Prepared by an AI app: stored as a `draft`, which nothing can start until
+   * a person approves it (ADR 0010). Never together with `schedule`.
+   */
+  prepared?: { clientId: Id; by: string; note: string } | undefined;
   recipients: {
     rowNo: number;
     to: string[];
@@ -157,6 +180,23 @@ function toSend(row: Selectable<SendsTable>): SendRecord {
     scheduledFor: row.scheduled_for,
     scheduledZone: row.scheduled_zone,
     missedAt: row.missed_at,
+    prepared:
+      row.prepared_by_client_id === null
+        ? null
+        : {
+            clientId: row.prepared_by_client_id,
+            by: row.prepared_by_name ?? '',
+            note: row.prepared_note ?? '',
+            approval:
+              row.approved_at !== null && row.approved_fingerprint !== null
+                ? {
+                    at: row.approved_at,
+                    fingerprint: row.approved_fingerprint,
+                    files: JSON.parse(row.approved_files_json ?? '{}') as Record<string, string>,
+                  }
+                : null,
+            closedBecause: row.closed_because as PreparedClosed | null,
+          },
     createdAt: row.created_at,
     startedAt: row.started_at,
     finishedAt: row.finished_at,
@@ -216,6 +256,10 @@ export function createSendRepository(db: Kysely<Database>, now: () => string, ne
       eb.and([eb('status', '=', 'paused'), eb('pause_reason', '=', 'dailyLimit')]),
     ]);
 
+  /** Made by a person, or prepared by an AI app and approved by a person. */
+  const mayBeSent = (eb: ExpressionBuilder<Database, 'sends'>) =>
+    eb.or([eb('prepared_by_client_id', 'is', null), eb('approved_at', 'is not', null)]);
+
   const sends = {
     async create(input: NewSend): Promise<SendRecord> {
       const id = newId();
@@ -234,11 +278,18 @@ export function createSendRepository(db: Kysely<Database>, now: () => string, ne
             source_file_name: input.sourceFileName,
             source_file_sha256: input.sourceFileSha256,
             column_mapping_json: JSON.stringify(input.mapping),
-            status: 'ready',
+            status: input.prepared ? 'draft' : 'ready',
             pause_reason: null,
-            scheduled_for: scheduledFor,
+            scheduled_for: input.prepared ? null : scheduledFor,
             scheduled_zone: input.schedule?.zone ?? null,
             missed_at: null,
+            prepared_by_client_id: input.prepared?.clientId ?? null,
+            prepared_by_name: input.prepared?.by ?? null,
+            prepared_note: input.prepared?.note ?? null,
+            approved_at: null,
+            approved_fingerprint: null,
+            approved_files_json: null,
+            closed_because: null,
             created_at: at,
             started_at: null,
             finished_at: null,
@@ -393,8 +444,73 @@ export function createSendRepository(db: Kysely<Database>, now: () => string, ne
           missed_at: null,
         }))
         .where('id', '=', id)
+        // The last word on it, whoever asks: a prepared send never goes out unapproved.
+        .$if(status === 'sending', (query) => query.where(mayBeSent))
         .executeTakeFirst();
-      if (result.numUpdatedRows === 0n) throw notFound(id);
+      if (result.numUpdatedRows > 0n) return;
+      await sends.get(id);
+      throw new AppError({ code: 'VALIDATION_FAILED', messageKey: 'errors.sendNeedsApproval' });
+    },
+
+    // ------------------------------------------------------ Prepared sends (ADR 0010)
+
+    /** Records a person's approval of exactly this. True only while the send waits for one. */
+    async approve(
+      id: Id,
+      { fingerprint, files }: { fingerprint: string; files: Record<string, string> },
+    ): Promise<boolean> {
+      const result = await db
+        .updateTable('sends')
+        .set({
+          status: 'ready',
+          approved_at: now(),
+          approved_fingerprint: fingerprint,
+          approved_files_json: JSON.stringify(files),
+        })
+        .where('id', '=', id)
+        .where('status', '=', 'draft')
+        .executeTakeFirst();
+      return result.numUpdatedRows > 0n;
+    },
+
+    /** Takes an approval back (what was approved has changed): the send waits again. */
+    async unapprove(id: Id): Promise<void> {
+      await db
+        .updateTable('sends')
+        .set({
+          status: 'draft',
+          pause_reason: null,
+          approved_at: null,
+          approved_fingerprint: null,
+          approved_files_json: null,
+          started_at: null,
+          scheduled_for: null,
+          missed_at: null,
+        })
+        .where('id', '=', id)
+        .where('prepared_by_client_id', 'is not', null)
+        .execute();
+    },
+
+    /** Ends a send that still waits for approval. False when it no longer does. */
+    async closePrepared(id: Id, because: PreparedClosed): Promise<boolean> {
+      const result = await db
+        .updateTable('sends')
+        .set({ status: 'stopped', closed_because: because })
+        .where('id', '=', id)
+        .where('status', '=', 'draft')
+        .executeTakeFirst();
+      return result.numUpdatedRows > 0n;
+    },
+
+    /** Ends every send that has waited for approval since before `before`. */
+    async expirePrepared(before: string): Promise<void> {
+      await db
+        .updateTable('sends')
+        .set({ status: 'stopped', closed_because: 'expired' })
+        .where('status', '=', 'draft')
+        .where('created_at', '<', isoInstant(before))
+        .execute();
     },
 
     /**
@@ -654,6 +770,7 @@ export function createSendRepository(db: Kysely<Database>, now: () => string, ne
         .where('scheduled_for', '<=', moment)
         .where('missed_at', 'is', null)
         .where(waitingToStart)
+        .where(mayBeSent)
         .executeTakeFirst();
       return result.numUpdatedRows > 0n;
     },

@@ -10,6 +10,8 @@ export interface MessageParts {
   /** Where "stop these emails" requests go, when the template adds that line. */
   unsubscribeTo?: string | undefined;
   inlineImages: InlineImage[];
+  /** For a send that needed approval: the SHA-256 of each file approved, by path. */
+  approvedFiles?: Record<string, string> | undefined;
   /** Reads a person's attachments (tests fake it). */
   readFiles?: (paths: string[]) => Promise<FileAttachment[]>;
 }
@@ -17,7 +19,8 @@ export interface MessageParts {
 /** Builds each person's email: their details, their addresses, the shared pictures. */
 export function createMessageBuilder(parts: MessageParts) {
   const personalise = createPersonaliser(parts.template);
-  const readFiles = parts.readFiles ?? readAttachments;
+  const readFiles =
+    parts.readFiles ?? ((paths: string[]) => readAttachments(paths, parts.approvedFiles));
   return async (person: SendRecipient): Promise<OutgoingEmail> => {
     const { subject, html, text } = await personalise(person.values);
     return {

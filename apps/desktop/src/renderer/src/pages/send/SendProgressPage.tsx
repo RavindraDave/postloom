@@ -31,7 +31,7 @@ import {
 } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useParams } from 'react-router';
+import { Link, Navigate, useParams } from 'react-router';
 import { errorKey } from '../../api/ipc';
 import {
   useExportReport,
@@ -66,6 +66,7 @@ function reasonKey(errorCode: string | null): string {
     'attachmentBlocked',
     'attachmentTooBig',
     'attachmentMoved',
+    'attachmentChanged',
   ];
   if (known.includes(code)) return `progress.reasons.${code}`;
   return code ? 'progress.reasons.uncertain' : 'progress.reasons.other';
@@ -85,6 +86,8 @@ export function SendProgressPage() {
     );
   }
   if (!send.data) return <Loader size="sm" />;
+  // Prepared by an AI app and not approved yet: that comes first.
+  if (send.data.status === 'draft') return <Navigate to={`/review/${id}`} replace />;
   return <SendProgress send={send.data} />;
 }
 
@@ -271,7 +274,9 @@ function Announcer({ send, total }: { send: SendSummary; total: number }) {
     : send.status === 'finished'
       ? t('progress.done', { count: counts.sent })
       : send.status === 'stopped'
-        ? t('progress.stopped', { count: counts.pending + counts.sending })
+        ? send.closedBecause
+          ? t(`review.closed.${send.closedBecause}`, { by: send.preparedBy })
+          : t('progress.stopped', { count: counts.pending + counts.sending })
         : send.status === 'paused'
           ? t(`progress.paused.${send.pauseReason ?? 'user'}`)
           : send.schedule
@@ -333,7 +338,9 @@ function Status({ send, total }: { send: SendSummary; total: number }) {
   if (send.status === 'stopped') {
     return (
       <Text fw={700} size="lg">
-        {t('progress.stopped', { count: left })}
+        {send.closedBecause
+          ? t(`review.closed.${send.closedBecause}`, { by: send.preparedBy })
+          : t('progress.stopped', { count: left })}
       </Text>
     );
   }
@@ -391,18 +398,22 @@ function Controls({ send }: { send: SendSummary }) {
           </Button>
         )}
         {/* A send that starts by itself has its own choices (ScheduledSend), not these. */}
-        {!send.running && send.status !== 'finished' && left > 0 && !send.schedule && (
-          <Button
-            leftSection={<IconPlayerPlay size={16} />}
-            loading={resume.isPending}
-            onClick={() => {
-              pause.reset();
-              resume.mutate(send.id);
-            }}
-          >
-            {t('progress.resume')}
-          </Button>
-        )}
+        {!send.running &&
+          send.status !== 'finished' &&
+          left > 0 &&
+          !send.schedule &&
+          !send.closedBecause && (
+            <Button
+              leftSection={<IconPlayerPlay size={16} />}
+              loading={resume.isPending}
+              onClick={() => {
+                pause.reset();
+                resume.mutate(send.id);
+              }}
+            >
+              {t('progress.resume')}
+            </Button>
+          )}
         {(send.running ||
           (send.status !== 'finished' && send.status !== 'stopped' && !send.schedule)) && (
           <Button

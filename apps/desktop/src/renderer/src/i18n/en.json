@@ -207,6 +207,9 @@
     "sendNobody": "Nobody on this list will get an email. Put some rows back or choose another list.",
     "onDoNotEmailList": "That address is on your “Do not email” list, so Postloom won't send to it. Send to another address, or take it off the list in Settings.",
     "closing": "Postloom is closing, so nothing new can start. Open it again to carry on.",
+    "sendNeedsApproval": "This send was prepared by an AI app and nobody has approved it, so nothing was sent.",
+    "preparedChanged": "Something in this send changed since you looked at it, so nothing was sent. Check it again, then approve it.",
+    "preparedNotWaiting": "This send isn't waiting for your approval any more.",
     "sendAccountBusy": "This email account is already sending. Wait for that send to finish (or pause it), then try again.",
     "scheduleTimeInvalid": "That date or time doesn't exist. Pick another one.",
     "scheduleTimePast": "That time has already passed. Pick a time that is still to come.",
@@ -1141,6 +1144,7 @@
       "attachmentMissing": "A file to attach had gone by the time it was sent.",
       "attachmentBlocked": "A file to attach was a private file (a key or password file).",
       "attachmentTooBig": "The attachments were too big for one email.",
+      "attachmentChanged": "A file to attach was changed after you approved the send, so it wasn't sent.",
       "attachmentMoved": "A file to attach was replaced by a shortcut to another file after you checked the send, so it wasn't sent."
     },
     "unfinishedTitle": "A send isn't finished",
@@ -1254,7 +1258,7 @@
     "failed": "Couldn't send",
     "status": "Status",
     "statuses": {
-      "draft": "Not started",
+      "draft": "Waiting for you",
       "ready": "Starting",
       "sending": "Sending",
       "paused": "Paused",
@@ -1346,6 +1350,36 @@
       "usePassword": "Use a password instead",
       "useSignIn": "← Sign in with Microsoft instead",
       "signedInWith": "Signed in with Microsoft"
+    }
+  },
+  "review": {
+    "homeTitle": "Waiting for you to check",
+    "homeCard": "{{by}} prepared a send",
+    "open": "Check it",
+    "title": "Check this send",
+    "intro": "{{by}} prepared this send. Nothing goes out unless you approve it.",
+    "note": "Note from {{by}}",
+    "whatTitle": "What will be sent",
+    "summary_one": "{{count}} email will be sent from {{sender}}.",
+    "summary_other": "{{count}} emails will be sent from {{sender}}.",
+    "template": "Template",
+    "from": "From",
+    "replyTo": "Replies go to",
+    "account": "Email Account",
+    "list": "List",
+    "expires": "If you don't approve it by {{when}}, it ends unsent.",
+    "links": "Links in this email",
+    "linksHelp": "Where each link really goes.",
+    "noLinks": "None",
+    "fileUnusable": "can't be attached, so this email would fail",
+    "test": "Send this email to me",
+    "approve_one": "Send {{count}} email",
+    "approve_other": "Send {{count}} emails",
+    "decline": "Don't send",
+    "closed": {
+      "declined": "Not sent. You chose not to send it.",
+      "expired": "Not sent. Nobody approved it within 7 days.",
+      "withdrawn": "Not sent. {{by}} took it back."
     }
   },
   "schedule": {
