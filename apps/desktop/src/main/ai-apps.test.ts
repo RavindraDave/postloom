@@ -1,5 +1,4 @@
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createRepositories, listBackups, openDatabase, type OpenedDatabase } from '@postloom/db';
 import { ESLint } from 'eslint';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
