@@ -680,7 +680,8 @@ export const aiAppsStatusSchema = z.object({
       hasKey: z.boolean(),
       seesPeople: z.boolean(),
       lastUsedAt: z.string().nullable(),
-      files: z.array(z.object({ id: idSchema, name: z.string() })),
+      /** The folder is for the person, to tell files apart; an AI app only gets the name. */
+      files: z.array(z.object({ id: idSchema, name: z.string(), folder: z.string() })),
     }),
   ),
   activity: z.array(

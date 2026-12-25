@@ -64,6 +64,6 @@ test('an AI app connects with its key, and is shut out once removed', async ({ p
 
   await page.getByRole('button', { name: 'Remove: Test helper' }).click();
   await page.getByRole('button', { name: 'Remove this app' }).click();
-  await expect(page.getByRole('heading', { name: 'Test helper' })).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Test helper', exact: true })).toBeHidden();
   await expect(connect()).rejects.toThrow();
 });

@@ -42,7 +42,10 @@ it('changes what one app may use, and removes it only after asking', async () =>
     hasKey: false,
     seesPeople: false,
     lastUsedAt: null,
-    files: [{ id: 'file1', name: 'customers.xlsx' }],
+    files: [
+      { id: 'file1', name: 'customers.xlsx', folder: '/home/asha/2026' },
+      { id: 'file2', name: 'customers.xlsx', folder: '/home/asha/2025' },
+    ],
   };
   const activity = [
     { at: '2026-09-24T09:00:00.000Z', appName: null, what: 'refused', detail: 'browser' },
@@ -59,7 +62,9 @@ it('changes what one app may use, and removes it only after asking', async () =>
   expect(api.aiApps.setSeesPeople).toHaveBeenCalledWith({ id: 'app1', on: true });
   await userEvent.click(screen.getByRole('button', { name: 'Add a spreadsheet: Helper' }));
   expect(api.aiApps.addFile).toHaveBeenCalledWith({ id: 'app1' });
-  await userEvent.click(screen.getByRole('button', { name: "Don't let it use customers.xlsx" }));
+  await userEvent.click(
+    screen.getByRole('button', { name: "Don't let it use customers.xlsx from /home/asha/2026" }),
+  );
   expect(api.aiApps.removeFile).toHaveBeenCalledWith({ id: 'app1', fileId: 'file1' });
 
   await userEvent.click(screen.getByRole('button', { name: 'Remove: Helper' }));

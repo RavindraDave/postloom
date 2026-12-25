@@ -332,7 +332,10 @@ function AppCard({
                       variant="subtle"
                       color="gray"
                       size="sm"
-                      aria-label={t('aiApps.removeFile', { file: file.name })}
+                      aria-label={t('aiApps.removeFile', {
+                        file: file.name,
+                        folder: file.folder,
+                      })}
                       onClick={() => {
                         change.mutate({ do: 'removeFile', id: app.id, fileId: file.id });
                       }}
@@ -340,6 +343,9 @@ function AppCard({
                       <IconX size={14} />
                     </ActionIcon>
                   </Group>
+                  <Text size="sm" c="var(--pl-ink-soft)">
+                    {t('send.check.fileFrom', { folder: file.folder })}
+                  </Text>
                 </List.Item>
               ))}
             </List>

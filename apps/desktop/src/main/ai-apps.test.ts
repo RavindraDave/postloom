@@ -237,9 +237,8 @@ it('lets an app use only files the person picked, by name', async () => {
   await aiApps.handlers['aiapps:addFile']({ id });
   const status = await aiApps.handlers['aiapps:addFile']({ id });
   expect(status.apps[0]?.files).toEqual([
-    { id: expect.any(String) as string, name: 'customers.xlsx' },
+    { id: expect.any(String) as string, name: 'customers.xlsx', folder: join(folder, 'Private') },
   ]);
-  expect(JSON.stringify(status)).not.toContain('Private');
   picked = null;
   const file = (await aiApps.handlers['aiapps:addFile']({ id })).apps[0]!.files[0]!;
   const after = await aiApps.handlers['aiapps:removeFile']({ id, fileId: file.id });

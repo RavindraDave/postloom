@@ -26,6 +26,12 @@ export interface AiAppsDeps {
   newPort?: () => number;
 }
 
+/** A file's name and folder. Either kind of slash: a backup may come from another kind of computer. */
+const placeOf = (path: string) => {
+  const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+  return { name: path.slice(cut + 1), folder: path.slice(0, Math.max(cut, 0)) };
+};
+
 const hashOf = (key: string) => createHash('sha256').update(key).digest('hex');
 const sameHash = (a: string, b: string) => timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const newKey = () => `postloom_${randomBytes(32).toString('base64url')}`;
@@ -136,8 +142,7 @@ export function createAiApps({
           lastUsedAt: app.lastUsedAt,
           files: (await store.files(app.id)).map((file) => ({
             id: file.id,
-            // Either kind of slash: a backup may come from another kind of computer.
-            name: (file.path.split(/[\\/]/).pop() ?? '').slice(0, 200),
+            ...placeOf(file.path),
           })),
         })),
       ),

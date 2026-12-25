@@ -1222,7 +1222,7 @@
     "files": "Spreadsheets this app may use",
     "noFiles": "None yet.",
     "addFile": "Add a spreadsheet",
-    "removeFile": "Don't let it use {{file}}",
+    "removeFile": "Don't let it use {{file}} from {{folder}}",
     "remove": "Remove",
     "removeTitle": "Remove {{app}}?",
     "removeBody": "Its key stops working at once. Anything it prepared that you haven't approved ends unsent.",
