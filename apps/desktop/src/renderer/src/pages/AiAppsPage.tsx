@@ -89,6 +89,8 @@ export function AiAppsPage() {
                   else change.mutate({ do: 'setOn', on: false });
                 }}
               />
+              {/* Not a secret, unlike a key: needed again when an app is set up afresh. */}
+              {data.address && <CopyField label={t('aiApps.pageAddress')} value={data.address} />}
               {data.blocked && (
                 <Alert color="yellow" icon={<IconInfoCircle />} role="alert">
                   {t('aiApps.blocked')}

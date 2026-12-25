@@ -21,6 +21,10 @@ it('shows a new key once, with ready-made settings', async () => {
   renderWithProviders(<AiAppsPage />);
   await userEvent.type(await screen.findByLabelText('Name'), 'My helper');
   await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
+  // The address stays on the page; only the key is shown once.
+  expect(screen.getByLabelText('Address for your AI apps')).toHaveValue(
+    'http://127.0.0.1:50000/mcp',
+  );
   const dialog = await screen.findByRole('dialog', { name: 'Connect My helper' });
   expect(api.aiApps.connect).toHaveBeenCalledWith({ name: 'My helper' });
   expect(within(dialog).getByLabelText('Key')).toHaveValue('postloom_sample');

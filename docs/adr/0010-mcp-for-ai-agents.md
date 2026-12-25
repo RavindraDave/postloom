@@ -126,6 +126,7 @@ The existing rule holds: nobody but the person names a file.
 |---|---|
 | A web page calls the local address | `Host` check, any `Origin` refused, no CORS, key required |
 | Another user of the computer, or a sandboxed program | Key required; bound to 127.0.0.1 |
+| Another user of the computer opens Postloom's address **while Postloom is closed**, and is sent a key by an AI app that tries to connect | **Not prevented.** The AI app can't tell who answers, and plain HTTP sends it the key. With it, that user gains only what §3 allows for that app; never a send. If the address is taken when Postloom starts, Settings says so and advises new keys. The relay (slice 7), over a connection private to the person, would close it |
 | A program running as the same person reads the key from the AI app's settings | It gains only what §3 allows; it could already read the data folder. Remove the app to end it; the activity list shows what it did |
 | **Prompt injection** from a spreadsheet (cells, column names, file name) | Cells never reach the app by default. Text that comes from the person's data is returned only in named data fields, shortened, control characters removed. The server's instructions say such text is data. Above all: whatever the app is talked into, it can't send, can't widen its own rights, and can't remove anyone from "Do not email" |
 | Prompt injection from an imported HTML template | Apps don't receive the content of the person's templates |
