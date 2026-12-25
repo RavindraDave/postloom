@@ -848,6 +848,63 @@ export function useAddDoNotEmail() {
   });
 }
 
+const AI_APPS_KEY = ['aiApps'] as const;
+
+/** Settings → AI apps: the switch, the connected apps and what they did. */
+export function useAiApps() {
+  return useQuery({
+    queryKey: AI_APPS_KEY,
+    queryFn: () => unwrap(window.postloom.aiApps.status()),
+  });
+}
+
+type AiAppsChange =
+  | { do: 'setOn'; on: boolean }
+  | { do: 'setSeesPeople'; id: string; on: boolean }
+  | { do: 'addFile' | 'remove'; id: string }
+  | { do: 'removeFile'; id: string; fileId: string };
+
+export function useChangeAiApps() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (change: AiAppsChange) => {
+      const api = window.postloom.aiApps;
+      switch (change.do) {
+        case 'setOn':
+          return unwrap(api.setOn({ on: change.on }));
+        case 'setSeesPeople':
+          return unwrap(api.setSeesPeople({ id: change.id, on: change.on }));
+        case 'removeFile':
+          return unwrap(api.removeFile({ id: change.id, fileId: change.fileId }));
+        case 'addFile':
+          return unwrap(api.addFile({ id: change.id }));
+        case 'remove':
+          return unwrap(api.remove({ id: change.id }));
+      }
+    },
+    onSuccess: (status) => {
+      client.setQueryData(AI_APPS_KEY, status);
+    },
+  });
+}
+
+/** Connects an app, or gives one a new key. The key is never cached with the rest. */
+export function useAiAppKey() {
+  const client = useQueryClient();
+  return useMutation({
+    gcTime: 0,
+    mutationFn: (app: { name: string } | { id: string }) =>
+      unwrap(
+        'name' in app
+          ? window.postloom.aiApps.connect({ name: app.name })
+          : window.postloom.aiApps.newKey({ id: app.id }),
+      ),
+    onSuccess: ({ status }) => {
+      client.setQueryData(AI_APPS_KEY, status);
+    },
+  });
+}
+
 /** Takes an address off the "Do not email" list. */
 export function useRemoveDoNotEmail() {
   const changed = useDoNotEmailChanged();

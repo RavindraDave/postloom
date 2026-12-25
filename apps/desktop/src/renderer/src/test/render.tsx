@@ -9,6 +9,7 @@ import {
   type ScheduleChoice,
   type ScheduleTimePreview,
   type SendPerson,
+  type AiAppsStatus,
   type ReviewEmail,
   type SendReview,
   type SendSummary,
@@ -145,6 +146,15 @@ export const sampleReview: SendReview = {
   leftOut: { skipped: 0, disabled: 0, doNotEmail: 1, duplicate: 0 },
   remainingToday: 450,
   delayMs: 2000,
+};
+
+/** AI apps: switched off, nothing connected. */
+export const sampleAiApps: AiAppsStatus = {
+  on: false,
+  address: 'http://127.0.0.1:50000/mcp',
+  blocked: false,
+  apps: [],
+  activity: [],
 };
 
 export const sampleReviewEmail: ReviewEmail = {
@@ -340,6 +350,17 @@ export function mockApi(overrides: DeepPartial<PostloomApi> = {}): PostloomApi {
       ),
       remove: vi.fn(() => ok({ ok: true as const })),
       ...overrides.doNotEmail,
+    },
+    aiApps: {
+      status: vi.fn(() => ok(sampleAiApps)),
+      setOn: vi.fn(({ on }: { on: boolean }) => ok({ ...sampleAiApps, on })),
+      connect: vi.fn(() => ok({ id: 'app1', key: 'postloom_sample', status: sampleAiApps })),
+      newKey: vi.fn(() => ok({ id: 'app1', key: 'postloom_sample', status: sampleAiApps })),
+      setSeesPeople: vi.fn(() => ok(sampleAiApps)),
+      addFile: vi.fn(() => ok(sampleAiApps)),
+      removeFile: vi.fn(() => ok(sampleAiApps)),
+      remove: vi.fn(() => ok(sampleAiApps)),
+      ...overrides.aiApps,
     },
     data: {
       backups: vi.fn(() =>

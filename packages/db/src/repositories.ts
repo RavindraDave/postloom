@@ -23,6 +23,7 @@ import type {
   TemplatesTable,
   TemplateVersionsTable,
 } from './schema';
+import { createAiAppRepository } from './ai-apps';
 import { createSendRepository } from './sends';
 
 /** Template versions kept per template (PLAN.md §7.1). */
@@ -738,6 +739,7 @@ export function createRepositories(db: Kysely<Database>, options: RepositoryOpti
     usage,
     templates,
     suppression,
+    aiApps: createAiAppRepository(db, now, newId),
     sends,
   };
 }
