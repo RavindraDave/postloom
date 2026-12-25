@@ -662,6 +662,44 @@ export const doNotEmailPageSchema = z.object({
   total: z.number().int().min(0),
 });
 
+/** AI apps that can be connected at once (ADR 0010 §7). */
+export const MAX_AI_APPS = 5;
+export const MAX_AI_APP_NAME = 60;
+
+export const aiAppsStatusSchema = z.object({
+  on: z.boolean(),
+  /** Where AI apps connect; null while nothing is listening. */
+  address: z.string().nullable(),
+  /** Switched on, but another program is using the address. */
+  blocked: z.boolean(),
+  apps: z.array(
+    z.object({
+      id: idSchema,
+      name: z.string(),
+      /** False after restoring a backup: it needs a new key. */
+      hasKey: z.boolean(),
+      seesPeople: z.boolean(),
+      lastUsedAt: z.string().nullable(),
+      files: z.array(z.object({ id: idSchema, name: z.string() })),
+    }),
+  ),
+  activity: z.array(
+    z.object({
+      at: z.string(),
+      appName: z.string().nullable(),
+      what: z.string(),
+      detail: z.string().nullable(),
+    }),
+  ),
+});
+export type AiAppsStatus = z.infer<typeof aiAppsStatusSchema>;
+
+export const aiAppKeySchema = z.object({
+  id: idSchema,
+  key: z.string(),
+  status: aiAppsStatusSchema,
+});
+
 export const addDoNotEmailInputSchema = z.object({
   /** One address or many, as typed or pasted. */
   text: z.string().min(1).max(MAX_DO_NOT_EMAIL_TEXT),
@@ -908,6 +946,21 @@ export const ipcContract = {
   },
   /** Adds the addresses found in the text; says how many were new, there already, or not addresses. */
   'suppression:add': { input: addDoNotEmailInputSchema, output: addDoNotEmailResultSchema },
+  /** AI apps (ADR 0010): the switch, the connected apps, their files, and what they did. */
+  'aiapps:status': { input: z.undefined(), output: aiAppsStatusSchema },
+  'aiapps:setOn': { input: z.object({ on: z.boolean() }), output: aiAppsStatusSchema },
+  /** Connects an AI app. Its key is returned this once and can't be read again. */
+  'aiapps:connect': {
+    input: z.object({ name: z.string().trim().min(1).max(MAX_AI_APP_NAME) }),
+    output: aiAppKeySchema,
+  },
+  /** A new key for an app; the old one stops working at once. */
+  'aiapps:newKey': { input: byId, output: aiAppKeySchema },
+  'aiapps:setSeesPeople': { input: byId.extend({ on: z.boolean() }), output: aiAppsStatusSchema },
+  /** Opens the computer's file picker; the chosen spreadsheet is the app's to use. */
+  'aiapps:addFile': { input: byId, output: aiAppsStatusSchema },
+  'aiapps:removeFile': { input: byId.extend({ fileId: idSchema }), output: aiAppsStatusSchema },
+  'aiapps:remove': { input: byId, output: aiAppsStatusSchema },
   /** Takes one address off the list, so the person can be emailed again. */
   'suppression:remove': { input: z.object({ email: z.string().min(1).max(254) }), output: ok },
   /** One person's addresses and details, for the preview. */
@@ -1140,6 +1193,16 @@ export interface PostloomApi {
     list: Call<'suppression:list'>;
     add: Call<'suppression:add'>;
     remove: Call<'suppression:remove'>;
+  };
+  aiApps: {
+    status: Call<'aiapps:status'>;
+    setOn: Call<'aiapps:setOn'>;
+    connect: Call<'aiapps:connect'>;
+    newKey: Call<'aiapps:newKey'>;
+    setSeesPeople: Call<'aiapps:setSeesPeople'>;
+    addFile: Call<'aiapps:addFile'>;
+    removeFile: Call<'aiapps:removeFile'>;
+    remove: Call<'aiapps:remove'>;
   };
   data: {
     backups: Call<'data:backups'>;

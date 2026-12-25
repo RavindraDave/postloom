@@ -166,6 +166,31 @@ export interface DailyUsageTable {
   count: number;
 }
 
+export interface AgentClientsTable {
+  id: string;
+  name: string;
+  /** SHA-256 of the app's key; null in backups, and so after restoring one. */
+  key_hash: string | null;
+  sees_people: number;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export interface AgentFilesTable {
+  id: string;
+  client_id: string;
+  path: string;
+  added_at: string;
+}
+
+export interface AgentActivityTable {
+  id: Generated<number>;
+  at: string;
+  client_name: string | null;
+  what: string;
+  detail: string | null;
+}
+
 export interface Database {
   app_settings: AppSettingsTable;
   email_accounts: EmailAccountsTable;
@@ -179,4 +204,7 @@ export interface Database {
   send_recipients: SendRecipientsTable;
   suppression_list: SuppressionListTable;
   daily_usage: DailyUsageTable;
+  agent_clients: AgentClientsTable;
+  agent_files: AgentFilesTable;
+  agent_activity: AgentActivityTable;
 }

@@ -138,6 +138,25 @@ export default tseslint.config(
     languageOptions: { globals: globals.node },
   },
   {
+    // What talks to AI apps is given only what it may use: nothing here can
+    // send, approve, or reach accounts, passwords or the database (ADR 0010 §6).
+    files: ['apps/desktop/src/main/mcp/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: ['electron', '@postloom/db', '@postloom/sending', '@postloom/email'].map(
+            (name) => ({ name, message: 'src/main/mcp gets its functions passed in (ADR 0010).' }),
+          ),
+          patterns: [
+            { group: ['../*'], message: 'src/main/mcp gets its functions passed in (ADR 0010).' },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // Plain Node build/CI scripts: linted without type information.
     files: ['scripts/**/*.mjs', 'apps/*/scripts/**/*.mjs'],
     ...tseslint.configs.disableTypeChecked,

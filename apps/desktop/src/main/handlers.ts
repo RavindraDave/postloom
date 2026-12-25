@@ -9,6 +9,7 @@ import type { Repositories } from '@postloom/db';
 import { release } from 'node:os';
 import { collectFields, writeDocumentSchema, type WriteDocument } from '@postloom/editor';
 import { compileMjml, openMailer, sendEmail } from '@postloom/email';
+import { createAiApps, type AiApps } from './ai-apps';
 import { createAccountHandlers, loadSmtpConfig, renewFor, type AccountDeps } from './accounts';
 import { createAssetHandlers, type AssetDeps } from './assets';
 import { utcDay } from '@postloom/sending';
@@ -121,7 +122,7 @@ export function createMainServices({
   signInStart = noSignInStart,
   oauthClients = {},
   ...rest
-}: HandlerDeps): { handlers: IpcHandlers; sends: SendService } {
+}: HandlerDeps): { handlers: IpcHandlers; sends: SendService; aiApps: AiApps } {
   const tokens = createAccountTokens({ repos, vault: rest.vault, clients: oauthClients });
   const accountDeps = { ...rest, tokens };
   const renewAccessToken: RenewForAccount = async (accountId, renew, service) =>
@@ -173,6 +174,8 @@ export function createMainServices({
 
   const accounts = createAccountHandlers({ repos, ...accountDeps });
 
+  const aiApps = createAiApps({ repos, appVersion: appInfo.version, pickSpreadsheetFile });
+
   const handlers: IpcHandlers = {
     ...accounts,
     // A test email is still an email: never to someone on the "Do not email" list.
@@ -191,6 +194,7 @@ export function createMainServices({
     }),
     ...lists.handlers,
     ...sends.handlers,
+    ...aiApps.handlers,
     ...createDataHandlers({ repos, store: dataStore, isSending: sends.isSending }),
     ...createTemplateTestHandler({
       repos,
@@ -312,7 +316,7 @@ export function createMainServices({
     'templates:restoreVersion': async ({ id, versionNo }) =>
       toDetail(await repos.templates.restoreVersion(id, versionNo)),
   };
-  return { handlers, sends };
+  return { handlers, sends, aiApps };
 }
 
 function toSummary(template: Template): TemplateSummary {

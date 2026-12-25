@@ -390,4 +390,22 @@ describe('a send an AI app prepared', () => {
     await settled();
     expect(delivered).toEqual(['asha@example.com', 'ben@example.com']);
   });
+
+  it('ends what an AI app prepared when the person removes that app', async () => {
+    const { id } = await prepare();
+    const { handlers } = services;
+    const app = await handlers['aiapps:connect']({ name: 'Helper' });
+    const other = await handlers['aiapps:connect']({ name: 'Other' });
+    await opened.db.updateTable('sends').set({ prepared_by_client_id: app.id }).execute();
+    await handlers['aiapps:remove']({ id: other.id });
+    expect(await status(id)).toBe('draft');
+    await handlers['aiapps:remove']({ id: app.id });
+    expect(await handlers['sends:get']({ id })).toMatchObject({
+      status: 'stopped',
+      closedBecause: 'withdrawn',
+    });
+    await expect(handlers['sends:review']({ id })).rejects.toMatchObject({
+      messageKey: 'errors.preparedNotWaiting',
+    });
+  });
 });

@@ -65,6 +65,8 @@ export async function buildDiagnostics(repos: Repositories, inputs: DiagnosticsI
     },
     // How long the "Do not email" list is, never who is on it.
     doNotEmail: { count: await repos.suppression.count() },
+    // How many are connected, never their names, keys or files.
+    aiApps: { count: (await repos.aiApps.list()).length },
     backups: inputs.backups,
   };
 }

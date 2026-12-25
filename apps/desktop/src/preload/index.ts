@@ -84,6 +84,16 @@ const api: PostloomApi = {
     add: (input) => invoke('suppression:add', input),
     remove: (input) => invoke('suppression:remove', input),
   },
+  aiApps: {
+    status: () => invoke('aiapps:status'),
+    setOn: (input) => invoke('aiapps:setOn', input),
+    connect: (input) => invoke('aiapps:connect', input),
+    newKey: (input) => invoke('aiapps:newKey', input),
+    setSeesPeople: (input) => invoke('aiapps:setSeesPeople', input),
+    addFile: (input) => invoke('aiapps:addFile', input),
+    removeFile: (input) => invoke('aiapps:removeFile', input),
+    remove: (input) => invoke('aiapps:remove', input),
+  },
   data: {
     backups: () => invoke('data:backups'),
     backupNow: () => invoke('data:backupNow'),

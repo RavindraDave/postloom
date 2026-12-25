@@ -15,6 +15,9 @@ describe('openDatabase', () => {
 
     const tables = await opened.db.introspection.getTables();
     expect(tables.map((t) => t.name).sort()).toEqual([
+      'agent_activity',
+      'agent_clients',
+      'agent_files',
       'app_settings',
       'assets',
       'brand_kits',

@@ -1,6 +1,6 @@
 # ADR 0010: Letting AI apps help prepare a send (MCP), never send one
 
-- **Status:** Accepted; being built (slice 1 done: the approval check and its screen; scheduling a prepared send from there is left for later)
+- **Status:** Accepted; being built. Slice 1 is done (the approval check and its screen; scheduling a prepared send from there is left for later). Slice 2 is done (settings, keys, listener; the page isn't linked from Settings until slice 6)
 - **Date:** 2026-12-22
 - **Deciders:** Ravindra Dave
 
@@ -42,7 +42,7 @@ From the MCP specification (version 2025-11-25, read from the official repositor
 ## Decision
 
 ### 1. Where it runs and how an AI app connects
-- The MCP server is part of the **main process of the running app**. It listens only while Postloom runs and the switch is on. If Postloom is closed the AI app gets "connection refused"; an AI app can never start Postloom.
+- The MCP server is part of the **main process of the running app**. It listens only while Postloom runs, the switch is on, and at least one connected AI app has a key. If Postloom is closed the AI app gets "connection refused"; an AI app can never start Postloom.
 - Address: `http://127.0.0.1:<port>/mcp`. The port is picked at random (49152-65535) when the feature is first switched on and then kept, so an AI app's settings stay valid. If the port is taken at start, the feature stays off and Settings says so.
 - Tools only: no resources, prompts, sampling or server-to-client requests. Answers are plain JSON (no event stream); `GET` is answered 405. Protocol versions 2025-06-18 and 2025-11-25 are accepted. No sessions are kept.
 - **Settings → AI apps** (under Advanced): a master switch, off by default, with the privacy explanation (§10) shown before it turns on. **Connect an AI app** asks for a name and shows the address and a key **once**, with copy buttons and ready-made settings for common AI apps.
@@ -56,7 +56,7 @@ Every request must pass, in this order, or is refused without touching any data:
 2. `Host` is exactly `127.0.0.1:<port>` or `localhost:<port>` (stops DNS rebinding).
 3. **No `Origin` header at all.** A browser always sends one for these requests; an AI app does not. Any `Origin` → 403. No CORS headers are ever sent; `OPTIONS` → 403.
 4. `POST` with JSON, at most 1 MB.
-5. A key that matches an AI app that hasn't been removed → otherwise 401. Ten wrong keys in a minute close the door for a minute (429) and are logged.
+5. A key that matches an AI app that hasn't been removed → otherwise 401. After ten wrong keys in a minute, further wrong keys get 429. A right key still gets in: a 32-byte key can't be guessed, and otherwise one AI app with an old key, or another user of the computer, could shut out every other app. Refusals are logged, at most once a minute for each reason.
 6. That AI app's limits (§7).
 
 Per AI app, the person can: see its activity, give it a **new key**, switch **"Let this app see people's details"** (off by default), choose its files (§4), and **remove** it. Removal takes effect on the next request; its waiting sends are withdrawn; its drafts stay.
@@ -119,7 +119,7 @@ The existing rule holds: nobody but the person names a file.
 | Sends waiting for approval | 3 per app, 10 in all |
 | One answer | 256 kB |
 
-**Activity:** every call is recorded in `agent_activity`: when, which app, which tool, what it touched (names, ids, counts), and the result. Never addresses, cell contents or email text. Refused connections are recorded too. Shown per app in Settings; kept 90 days. Diagnostics include only counts.
+**Activity:** every call is recorded in `agent_activity`: when, which app, which tool, what it touched (names, ids, counts), and the result. Never addresses, cell contents or email text. Refused connections are recorded too. Shown as one list in Settings, by app name, so it outlives a removed app; kept 90 days. Diagnostics include only counts.
 
 ### 8. Threats
 | Threat | Answer |
@@ -166,7 +166,7 @@ The "In short" line becomes: "everything stays on your computer, unless you conn
 - Revisit if: MCP gains a standard local, non-HTTP transport; the owner wants AI apps to read template content or History; the spec's sign-in scheme becomes the norm for local servers.
 
 ### Not verified
-- Which AI apps accept a local HTTP address with a custom `Authorization` header. This decides how useful option 2 is without the relay. (Slice 2: test the three the owner names.)
+- Which AI apps accept a local HTTP address with a custom `Authorization` header. This decides how useful option 2 is without the relay. Checked in slice 2: Claude Code connects. The others wait for the owner's list.
 - Whether a spec version newer than 2025-11-25 exists; modelcontextprotocol.io and electronjs.org could not be reached from this session. The spec text was read from the official GitHub repository; Electron facts come from the bundled type definitions (44.12.2).
 - That listening on 127.0.0.1 raises no Windows Firewall prompt and works in the Store package. Expected, because sign-in already does it and the package runs with full trust, but not tested in a Store install.
 - The official SDK's dependency footprint (the reason given for not shipping it) was not measured.

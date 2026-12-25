@@ -1,3 +1,4 @@
+export * from './ai-apps';
 export * from './backups';
 export { MIGRATIONS } from './migrations';
 export * from './open';

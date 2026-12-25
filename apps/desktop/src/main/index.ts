@@ -40,6 +40,7 @@ import { createProcessRunner } from './send-runner';
 import { BACKGROUND_ARG, createSignInStart } from './sign-in-start';
 import { trayIconBitmap, trayIconSizes } from './tray-icon';
 import { testClock } from './test-clock';
+import type { AiApps } from './ai-apps';
 import type { SendService } from './sends';
 import { createUpdateChecker, RELEASES_API } from './updates';
 import {
@@ -63,6 +64,7 @@ if (userDataOverride) app.setPath('userData', userDataOverride);
 
 let database: OpenedDatabase | null = null;
 let background: Background | null = null;
+let aiApps: AiApps | null = null;
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 /** What the tray item says now (tests read it; a tray can't be looked at from outside). */
@@ -484,6 +486,11 @@ void app.whenReady().then(async () => {
     console.error('[start] saved-password check failed', error);
   });
   void services.sends.scheduler.start();
+  // AI apps (ADR 0010): nothing listens unless the person switched it on.
+  aiApps = services.aiApps;
+  void services.aiApps.start().catch((error: unknown) => {
+    console.error('[start] AI apps not started', error);
+  });
   void signInStart.reapply().catch((error: unknown) => {
     console.error('[start] sign-in start not repaired', error);
   });
@@ -774,6 +781,7 @@ app.on('before-quit', (event) => {
 
 app.on('will-quit', () => {
   removeTray();
+  void aiApps?.stop().catch(() => undefined);
   void database?.close();
   database = null;
 });

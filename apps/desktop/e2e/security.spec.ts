@@ -30,6 +30,7 @@ test('the preload exposes only the typed Postloom API', async ({ page }) => {
     sends: Object.keys(window.postloom.sends).sort(),
     data: Object.keys(window.postloom.data).sort(),
     doNotEmail: Object.keys(window.postloom.doNotEmail).sort(),
+    aiApps: Object.keys(window.postloom.aiApps).sort(),
     templates: Object.keys(window.postloom.templates).sort(),
     everyEntryIsAFunction: [
       window.postloom.app,
@@ -42,6 +43,7 @@ test('the preload exposes only the typed Postloom API', async ({ page }) => {
       window.postloom.sends,
       window.postloom.data,
       window.postloom.doNotEmail,
+      window.postloom.aiApps,
     ]
       .flatMap((group): unknown[] => Object.values(group))
       .every((value) => typeof value === 'function'),
@@ -50,6 +52,7 @@ test('the preload exposes only the typed Postloom API', async ({ page }) => {
   expect(api).toEqual({
     top: [
       'accounts',
+      'aiApps',
       'app',
       'assets',
       'data',
@@ -72,6 +75,17 @@ test('the preload exposes only the typed Postloom API', async ({ page }) => {
       'updateStatus',
     ],
     settings: ['get', 'update'],
+    // AI apps (ADR 0010): nothing here reads a key back.
+    aiApps: [
+      'addFile',
+      'connect',
+      'newKey',
+      'remove',
+      'removeFile',
+      'setOn',
+      'setSeesPeople',
+      'status',
+    ],
     // No channel ever returns a saved password.
     accounts: [
       'create',

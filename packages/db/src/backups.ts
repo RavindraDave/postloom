@@ -26,8 +26,8 @@ export interface BackupInfo {
 
 /**
  * Writes a consistent copy of the open database (`VACUUM INTO`) and removes
- * stored passwords from the copy: they are tied to this computer's keychain
- * and must never travel inside a backup file (PLAN.md §7.3). The copy only gets
+ * stored passwords from the copy, and what AI apps' keys are checked against:
+ * they are tied to this computer and must never travel inside a backup file (PLAN.md §7.3). The copy only gets
  * a backup's name once they are gone, so a crash part-way never leaves a
  * backup with passwords in it.
  */
@@ -69,13 +69,13 @@ function removeUnfinished(backupDir: string): void {
 function removeSecrets(file: string): void {
   const copy = new DatabaseSync(file);
   try {
-    const hasAccounts = copy
-      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'email_accounts'")
-      .get();
-    if (hasAccounts) {
-      copy.exec('UPDATE email_accounts SET secret_ciphertext = NULL;');
-      copy.exec('VACUUM;');
-    }
+    const has = (table: string) =>
+      copy.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
+    const accounts = has('email_accounts');
+    if (accounts) copy.exec('UPDATE email_accounts SET secret_ciphertext = NULL;');
+    // AI apps are connected again with a new key.
+    if (has('agent_clients')) copy.exec('UPDATE agent_clients SET key_hash = NULL;');
+    if (accounts) copy.exec('VACUUM;');
   } finally {
     copy.close();
   }
