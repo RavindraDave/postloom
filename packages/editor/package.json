@@ -18,7 +18,7 @@
   },
   "devDependencies": {
     "@postloom/email": "workspace:*",
-    "liquidjs": "10.31.0"
+    "liquidjs": "10.31.2"
   },
   "exports": {
     ".": "./src/index.ts",
